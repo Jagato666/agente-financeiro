@@ -100,11 +100,11 @@ export async function getBudgets(userId: string) {
 
     const spent = expenses.get(key) ?? new Prisma.Decimal(0);
     const amount = new Prisma.Decimal(budget.amount);
-
     const remaining = amount.minus(spent);
-    const percentage = spent
-      .dividedBy(amount)
-      .times(100);
+
+    const percentage = amount.isZero()
+      ? new Prisma.Decimal(0)
+      : spent.dividedBy(amount).times(100);
 
     const percentageNumber = percentage.toNumber();
 
@@ -138,31 +138,52 @@ export async function createBudget(
     categoryId: string;
   }
 ) {
-  const category = await prisma.category.findFirst({
-    where: {
-      id: data.categoryId,
-      userId,
-      type: "EXPENSE",
-      isActive: true
-    }
-  });
+  return prisma.$transaction(async (tx) => {
+    const category = await tx.category.findFirst({
+      where: {
+        id: data.categoryId,
+        userId,
+        type: "EXPENSE",
+        isActive: true
+      }
+    });
 
-  if (!category) {
-    throw new Error("Categoria de despesa não encontrada ou inativa.");
-  }
-
-  return prisma.budget.create({
-    data: {
-      name: data.name,
-      amount: data.amount.toFixed(2),
-      referenceMonth: data.referenceMonth,
-      referenceYear: data.referenceYear,
-      userId,
-      categoryId: category.id
-    },
-    include: {
-      category: true
+    if (!category) {
+      throw new Error("Categoria de despesa não encontrada ou inativa.");
     }
+
+    const budget = await tx.budget.create({
+      data: {
+        name: data.name,
+        amount: data.amount.toFixed(2),
+        referenceMonth: data.referenceMonth,
+        referenceYear: data.referenceYear,
+        userId,
+        categoryId: category.id
+      },
+      include: {
+        category: true
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "BUDGET",
+        entityId: budget.id,
+        userId,
+        details: {
+          name: budget.name,
+          amount: budget.amount.toFixed(2),
+          referenceMonth: budget.referenceMonth,
+          referenceYear: budget.referenceYear,
+          categoryId: budget.categoryId,
+          categoryName: category.name
+        }
+      }
+    });
+
+    return budget;
   });
 }
 
@@ -175,33 +196,58 @@ export async function updateBudget(
     amount?: number;
   }
 ) {
-  const result = await prisma.budget.updateMany({
-    where: {
-      id: budgetId,
-      userId
-    },
-    data: {
-      ...(data.name !== undefined && {
-        name: data.name
-      }),
-      ...(data.amount !== undefined && {
-        amount: data.amount.toFixed(2)
-      })
-    }
-  });
+  return prisma.$transaction(async (tx) => {
+    const budget = await tx.budget.findFirst({
+      where: {
+        id: budgetId,
+        userId
+      },
+      include: {
+        category: true
+      }
+    });
 
-  if (result.count === 0) {
-    return null;
-  }
-
-  return prisma.budget.findFirst({
-    where: {
-      id: budgetId,
-      userId
-    },
-    include: {
-      category: true
+    if (!budget) {
+      return null;
     }
+
+    const updatedBudget = await tx.budget.update({
+      where: {
+        id: budget.id
+      },
+      data: {
+        ...(data.name !== undefined && {
+          name: data.name
+        }),
+        ...(data.amount !== undefined && {
+          amount: data.amount.toFixed(2)
+        })
+      },
+      include: {
+        category: true
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "BUDGET",
+        entityId: budget.id,
+        userId,
+        details: {
+          before: {
+            name: budget.name,
+            amount: budget.amount.toFixed(2)
+          },
+          after: {
+            name: updatedBudget.name,
+            amount: updatedBudget.amount.toFixed(2)
+          }
+        }
+      }
+    });
+
+    return updatedBudget;
   });
 }
 
@@ -210,12 +256,41 @@ export async function deleteBudget(
   userId: string,
   budgetId: string
 ) {
-  const result = await prisma.budget.deleteMany({
-    where: {
-      id: budgetId,
-      userId
-    }
-  });
+  return prisma.$transaction(async (tx) => {
+    const budget = await tx.budget.findFirst({
+      where: {
+        id: budgetId,
+        userId
+      }
+    });
 
-  return result.count > 0;
+    if (!budget) {
+      return false;
+    }
+
+    // Registrar no histórico antes de excluir
+    await tx.auditLog.create({
+      data: {
+        action: "DELETE",
+        entityType: "BUDGET",
+        entityId: budget.id,
+        userId,
+        details: {
+          name: budget.name,
+          amount: budget.amount.toFixed(2),
+          referenceMonth: budget.referenceMonth,
+          referenceYear: budget.referenceYear,
+          categoryId: budget.categoryId
+        }
+      }
+    });
+
+    await tx.budget.delete({
+      where: {
+        id: budget.id
+      }
+    });
+
+    return true;
+  });
 }
