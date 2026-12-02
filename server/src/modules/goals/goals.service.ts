@@ -16,9 +16,9 @@ function calculateGoalProgress(goal: {
     new Prisma.Decimal(0)
   );
 
-  const rawPercentage = current
-    .dividedBy(target)
-    .times(100);
+  const rawPercentage = target.isZero()
+    ? new Prisma.Decimal(0)
+    : current.dividedBy(target).times(100);
 
   const percentage = Math.min(
     100,
@@ -110,23 +110,42 @@ export async function createGoal(
     deadline?: Date | null;
   }
 ) {
-  const goal = await prisma.financialGoal.create({
-    data: {
-      name: data.name,
-      description: data.description,
-      targetAmount: data.targetAmount.toFixed(2),
-      currentAmount: data.currentAmount.toFixed(2),
-      deadline: data.deadline,
-      isCompleted:
-        data.currentAmount >= data.targetAmount,
-      userId
-    }
-  });
+  return prisma.$transaction(async (tx) => {
+    const goal = await tx.financialGoal.create({
+      data: {
+        name: data.name,
+        description: data.description,
+        targetAmount: data.targetAmount.toFixed(2),
+        currentAmount: data.currentAmount.toFixed(2),
+        deadline: data.deadline,
+        isCompleted:
+          data.currentAmount >= data.targetAmount,
+        userId
+      }
+    });
 
-  return {
-    ...goal,
-    ...calculateGoalProgress(goal)
-  };
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "FINANCIAL_GOAL",
+        entityId: goal.id,
+        userId,
+        details: {
+          name: goal.name,
+          description: goal.description,
+          targetAmount: goal.targetAmount.toFixed(2),
+          currentAmount: goal.currentAmount.toFixed(2),
+          deadline: goal.deadline?.toISOString() ?? null,
+          isCompleted: goal.isCompleted
+        }
+      }
+    });
+
+    return {
+      ...goal,
+      ...calculateGoalProgress(goal)
+    };
+  });
 }
 
 // Atualizar meta
@@ -141,51 +160,80 @@ export async function updateGoal(
     deadline?: Date | null;
   }
 ) {
-  const existingGoal = await prisma.financialGoal.findFirst({
-    where: {
-      id: goalId,
-      userId
+  return prisma.$transaction(async (tx) => {
+    const existingGoal = await tx.financialGoal.findFirst({
+      where: {
+        id: goalId,
+        userId
+      }
+    });
+
+    if (!existingGoal) {
+      return null;
     }
+
+    const targetAmount =
+      data.targetAmount ?? Number(existingGoal.targetAmount);
+
+    const currentAmount =
+      data.currentAmount ?? Number(existingGoal.currentAmount);
+
+    const updatedGoal = await tx.financialGoal.update({
+      where: {
+        id: existingGoal.id
+      },
+      data: {
+        ...(data.name !== undefined && {
+          name: data.name
+        }),
+        ...(data.description !== undefined && {
+          description: data.description
+        }),
+        ...(data.targetAmount !== undefined && {
+          targetAmount: data.targetAmount.toFixed(2)
+        }),
+        ...(data.currentAmount !== undefined && {
+          currentAmount: data.currentAmount.toFixed(2)
+        }),
+        ...(data.deadline !== undefined && {
+          deadline: data.deadline
+        }),
+        isCompleted: currentAmount >= targetAmount
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "FINANCIAL_GOAL",
+        entityId: existingGoal.id,
+        userId,
+        details: {
+          before: {
+            name: existingGoal.name,
+            description: existingGoal.description,
+            targetAmount: existingGoal.targetAmount.toFixed(2),
+            currentAmount: existingGoal.currentAmount.toFixed(2),
+            deadline: existingGoal.deadline?.toISOString() ?? null,
+            isCompleted: existingGoal.isCompleted
+          },
+          after: {
+            name: updatedGoal.name,
+            description: updatedGoal.description,
+            targetAmount: updatedGoal.targetAmount.toFixed(2),
+            currentAmount: updatedGoal.currentAmount.toFixed(2),
+            deadline: updatedGoal.deadline?.toISOString() ?? null,
+            isCompleted: updatedGoal.isCompleted
+          }
+        }
+      }
+    });
+
+    return {
+      ...updatedGoal,
+      ...calculateGoalProgress(updatedGoal)
+    };
   });
-
-  if (!existingGoal) {
-    return null;
-  }
-
-  const targetAmount =
-    data.targetAmount ?? Number(existingGoal.targetAmount);
-
-  const currentAmount =
-    data.currentAmount ?? Number(existingGoal.currentAmount);
-
-  const updatedGoal = await prisma.financialGoal.update({
-    where: {
-      id: existingGoal.id
-    },
-    data: {
-      ...(data.name !== undefined && {
-        name: data.name
-      }),
-      ...(data.description !== undefined && {
-        description: data.description
-      }),
-      ...(data.targetAmount !== undefined && {
-        targetAmount: data.targetAmount.toFixed(2)
-      }),
-      ...(data.currentAmount !== undefined && {
-        currentAmount: data.currentAmount.toFixed(2)
-      }),
-      ...(data.deadline !== undefined && {
-        deadline: data.deadline
-      }),
-      isCompleted: currentAmount >= targetAmount
-    }
-  });
-
-  return {
-    ...updatedGoal,
-    ...calculateGoalProgress(updatedGoal)
-  };
 }
 
 // Excluir meta
@@ -193,12 +241,42 @@ export async function deleteGoal(
   userId: string,
   goalId: string
 ) {
-  const result = await prisma.financialGoal.deleteMany({
-    where: {
-      id: goalId,
-      userId
-    }
-  });
+  return prisma.$transaction(async (tx) => {
+    const goal = await tx.financialGoal.findFirst({
+      where: {
+        id: goalId,
+        userId
+      }
+    });
 
-  return result.count > 0;
+    if (!goal) {
+      return false;
+    }
+
+    // Registrar no histórico antes de excluir
+    await tx.auditLog.create({
+      data: {
+        action: "DELETE",
+        entityType: "FINANCIAL_GOAL",
+        entityId: goal.id,
+        userId,
+        details: {
+          name: goal.name,
+          description: goal.description,
+          targetAmount: goal.targetAmount.toFixed(2),
+          currentAmount: goal.currentAmount.toFixed(2),
+          deadline: goal.deadline?.toISOString() ?? null,
+          isCompleted: goal.isCompleted
+        }
+      }
+    });
+
+    await tx.financialGoal.delete({
+      where: {
+        id: goal.id
+      }
+    });
+
+    return true;
+  });
 }
