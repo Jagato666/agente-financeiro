@@ -1,5 +1,6 @@
 
 import { Prisma } from "@prisma/client";
+
 import { prisma } from "../../config/database.js";
 
 // Criar transferência entre contas
@@ -104,6 +105,28 @@ export async function createTransfer(
         userId,
         accountId: toAccount.id,
         transferId: transfer.id
+      }
+    });
+
+    // Registrar transferência no histórico de auditoria
+    await tx.auditLog.create({
+      data: {
+        action: "TRANSFER",
+        entityType: "TRANSFER",
+        entityId: transfer.id,
+        userId,
+        details: {
+          amount: transferAmount.toFixed(2),
+          description: transfer.description,
+          fromAccount: {
+            id: fromAccount.id,
+            name: fromAccount.name
+          },
+          toAccount: {
+            id: toAccount.id,
+            name: toAccount.name
+          }
+        }
       }
     });
 

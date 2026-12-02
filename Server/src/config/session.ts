@@ -1,7 +1,7 @@
 
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
-import { Pool } from "pg";
+import { Pool } from "../../node_modules/@types/pg/index.js";
 
 import { env } from "./env.js";
 

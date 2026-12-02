@@ -1,5 +1,5 @@
 
-import bcrypt from "bcryptjs";
+import bcrypt from "../../../node_modules/bcryptjs/umd/index.js";
 
 import { prisma } from "../../config/database.js";
 
