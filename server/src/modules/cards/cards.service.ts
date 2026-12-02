@@ -35,15 +35,35 @@ export async function createCard(
     dueDay: number;
   }
 ) {
-  return prisma.creditCard.create({
-    data: {
-      name: data.name,
-      brand: data.brand,
-      creditLimit: data.creditLimit.toFixed(2),
-      closingDay: data.closingDay,
-      dueDay: data.dueDay,
-      userId
-    }
+  return prisma.$transaction(async (tx) => {
+    const card = await tx.creditCard.create({
+      data: {
+        name: data.name,
+        brand: data.brand,
+        creditLimit: data.creditLimit.toFixed(2),
+        closingDay: data.closingDay,
+        dueDay: data.dueDay,
+        userId
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "CREDIT_CARD",
+        entityId: card.id,
+        userId,
+        details: {
+          name: card.name,
+          brand: card.brand,
+          creditLimit: card.creditLimit.toFixed(2),
+          closingDay: card.closingDay,
+          dueDay: card.dueDay
+        }
+      }
+    });
+
+    return card;
   });
 }
 
@@ -59,31 +79,62 @@ export async function updateCard(
     dueDay?: number;
   }
 ) {
-  const result = await prisma.creditCard.updateMany({
-    where: {
-      id: cardId,
-      userId,
-      isActive: true
-    },
-    data: {
-      ...(data.name !== undefined && { name: data.name }),
-      ...(data.brand !== undefined && { brand: data.brand }),
-      ...(data.creditLimit !== undefined && {
-        creditLimit: data.creditLimit.toFixed(2)
-      }),
-      ...(data.closingDay !== undefined && {
-        closingDay: data.closingDay
-      }),
-      ...(data.dueDay !== undefined && {
-        dueDay: data.dueDay
-      })
-    }
-  });
+  return prisma.$transaction(async (tx) => {
+    const card = await tx.creditCard.findFirst({
+      where: {
+        id: cardId,
+        userId,
+        isActive: true
+      }
+    });
 
-  if (result.count === 0) return null;
+    if (!card) return null;
 
-  return prisma.creditCard.findFirst({
-    where: { id: cardId, userId }
+    const updatedCard = await tx.creditCard.update({
+      where: {
+        id: card.id
+      },
+      data: {
+        ...(data.name !== undefined && { name: data.name }),
+        ...(data.brand !== undefined && { brand: data.brand }),
+        ...(data.creditLimit !== undefined && {
+          creditLimit: data.creditLimit.toFixed(2)
+        }),
+        ...(data.closingDay !== undefined && {
+          closingDay: data.closingDay
+        }),
+        ...(data.dueDay !== undefined && {
+          dueDay: data.dueDay
+        })
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "CREDIT_CARD",
+        entityId: card.id,
+        userId,
+        details: {
+          before: {
+            name: card.name,
+            brand: card.brand,
+            creditLimit: card.creditLimit.toFixed(2),
+            closingDay: card.closingDay,
+            dueDay: card.dueDay
+          },
+          after: {
+            name: updatedCard.name,
+            brand: updatedCard.brand,
+            creditLimit: updatedCard.creditLimit.toFixed(2),
+            closingDay: updatedCard.closingDay,
+            dueDay: updatedCard.dueDay
+          }
+        }
+      }
+    });
+
+    return updatedCard;
   });
 }
 
@@ -92,16 +143,43 @@ export async function deactivateCard(
   userId: string,
   cardId: string
 ) {
-  const result = await prisma.creditCard.updateMany({
-    where: {
-      id: cardId,
-      userId,
-      isActive: true
-    },
-    data: { isActive: false }
-  });
+  return prisma.$transaction(async (tx) => {
+    const card = await tx.creditCard.findFirst({
+      where: {
+        id: cardId,
+        userId,
+        isActive: true
+      }
+    });
 
-  return result.count > 0;
+    if (!card) return false;
+
+    await tx.creditCard.update({
+      where: {
+        id: card.id
+      },
+      data: {
+        isActive: false
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "CREDIT_CARD",
+        entityId: card.id,
+        userId,
+        details: {
+          action: "DEACTIVATE",
+          name: card.name,
+          previousStatus: card.isActive,
+          newStatus: false
+        }
+      }
+    });
+
+    return true;
+  });
 }
 
 // Calcular datas da fatura
@@ -284,6 +362,26 @@ export async function createCardPurchase(
 
       createdInstallments.push(installment);
     }
+
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "CARD_PURCHASE",
+        entityId: purchase.id,
+        userId,
+        details: {
+          cardId: card.id,
+          cardName: card.name,
+          description: purchase.description,
+          totalAmount: purchase.totalAmount.toFixed(2),
+          installments: purchase.installments,
+          purchaseDate: purchase.purchaseDate.toISOString(),
+          installmentAmounts: createdInstallments.map(
+            (installment) => installment.amount.toFixed(2)
+          )
+        }
+      }
+    });
 
     return {
       ...purchase,
