@@ -1,0 +1,97 @@
+
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+
+import { errorHandler } from "./middlewares/errorHandler.js";
+import { prisma } from "./config/database.js";
+import { sessionMiddleware } from "./config/session.js";
+
+import authRoutes from "./modules/auth/auth.routes.js";
+import accountRoutes from "./modules/accounts/accounts.routes.js";
+import transactionRoutes from "./modules/transactions/transactions.routes.js";
+import categoryRoutes from "./modules/categories/categories.routes.js";
+import transferRoutes from "./modules/transfers/transfers.routes.js";
+import cardRoutes from "./modules/cards/cards.routes.js";
+import invoiceRoutes from "./modules/cards/invoices.routes.js";
+import budgetRoutes from "./modules/budgets/budgets.routes.js";
+import goalRoutes from "./modules/goals/goals.routes.js";
+import investmentRoutes from "./modules/investments/investments.routes.js";
+import historyRoutes from "./modules/history/history.routes.js";
+
+const app = express();
+
+// Segurança básica
+app.use(helmet());
+
+// Comunicação com o frontend
+app.use(
+  cors({
+    origin: "http://localhost:5173",
+    credentials: true
+  })
+);
+
+// Permite receber JSON
+app.use(express.json());
+
+// Configuração das sessões
+app.use(sessionMiddleware);
+
+// Rotas de autenticação
+app.use("/api/auth", authRoutes);
+
+// Rotas de contas bancárias
+app.use("/api/accounts", accountRoutes);
+
+// Rotas de movimentações
+app.use("/api/transactions", transactionRoutes);
+
+// Rotas de categorias
+app.use("/api/categories", categoryRoutes);
+
+// Rotas de transferências
+app.use("/api/transfers", transferRoutes);
+
+// Rotas de cartões
+app.use("/api/cards", cardRoutes);
+
+// Rotas de faturas
+app.use("/api/invoices", invoiceRoutes);
+
+// Rotas de orçamentos
+app.use("/api/budgets", budgetRoutes);
+
+// Rotas de metas financeiras
+app.use("/api/goals", goalRoutes);
+
+// Rotas de investimentos
+app.use("/api/investments", investmentRoutes);
+
+// Rotas de histórico
+app.use("/api/history", historyRoutes);
+
+// Teste da API e do banco de dados
+app.get("/api/health", async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+
+    return res.json({
+      success: true,
+      message: "Agente Financeiro API funcionando!",
+      database: "Conectado"
+    });
+  } catch (error) {
+    console.error("Erro ao conectar ao banco:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "API funcionando, mas houve um erro na conexão com o banco."
+    });
+  }
+});
+
+// Tratamento de erros
+app.use(errorHandler);
+
+export default app;
