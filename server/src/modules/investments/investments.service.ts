@@ -160,14 +160,33 @@ export async function createAsset(
     description?: string | null;
   }
 ) {
-  return prisma.investmentAsset.create({
-    data: {
-      name: data.name,
-      ticker: data.ticker,
-      type: data.type,
-      description: data.description,
-      userId
-    }
+  return prisma.$transaction(async (tx) => {
+    const asset = await tx.investmentAsset.create({
+      data: {
+        name: data.name,
+        ticker: data.ticker,
+        type: data.type,
+        description: data.description,
+        userId
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "INVESTMENT_ASSET",
+        entityId: asset.id,
+        userId,
+        details: {
+          name: asset.name,
+          ticker: asset.ticker,
+          type: asset.type,
+          description: asset.description
+        }
+      }
+    });
+
+    return asset;
   });
 }
 
@@ -182,24 +201,50 @@ export async function updateAsset(
     description?: string | null;
   }
 ) {
-  const result = await prisma.investmentAsset.updateMany({
-    where: {
-      id: assetId,
-      userId,
-      isActive: true
-    },
-    data
-  });
+  return prisma.$transaction(async (tx) => {
+    const asset = await tx.investmentAsset.findFirst({
+      where: {
+        id: assetId,
+        userId,
+        isActive: true
+      }
+    });
 
-  if (result.count === 0) {
-    return null;
-  }
-
-  return prisma.investmentAsset.findFirst({
-    where: {
-      id: assetId,
-      userId
+    if (!asset) {
+      return null;
     }
+
+    const updatedAsset = await tx.investmentAsset.update({
+      where: {
+        id: asset.id
+      },
+      data
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "INVESTMENT_ASSET",
+        entityId: asset.id,
+        userId,
+        details: {
+          before: {
+            name: asset.name,
+            ticker: asset.ticker,
+            type: asset.type,
+            description: asset.description
+          },
+          after: {
+            name: updatedAsset.name,
+            ticker: updatedAsset.ticker,
+            type: updatedAsset.type,
+            description: updatedAsset.description
+          }
+        }
+      }
+    });
+
+    return updatedAsset;
   });
 }
 
@@ -208,18 +253,46 @@ export async function deactivateAsset(
   userId: string,
   assetId: string
 ) {
-  const result = await prisma.investmentAsset.updateMany({
-    where: {
-      id: assetId,
-      userId,
-      isActive: true
-    },
-    data: {
-      isActive: false
-    }
-  });
+  return prisma.$transaction(async (tx) => {
+    const asset = await tx.investmentAsset.findFirst({
+      where: {
+        id: assetId,
+        userId,
+        isActive: true
+      }
+    });
 
-  return result.count > 0;
+    if (!asset) {
+      return false;
+    }
+
+    await tx.investmentAsset.update({
+      where: {
+        id: asset.id
+      },
+      data: {
+        isActive: false
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "INVESTMENT_ASSET",
+        entityId: asset.id,
+        userId,
+        details: {
+          action: "DEACTIVATE",
+          name: asset.name,
+          ticker: asset.ticker,
+          previousStatus: asset.isActive,
+          newStatus: false
+        }
+      }
+    });
+
+    return true;
+  });
 }
 
 // Listar operações de um ativo
@@ -309,19 +382,6 @@ export async function createOperation(
         ]
       });
 
-    const newOperation = {
-      type: data.type,
-      quantity: new Prisma.Decimal(data.quantity)
-    };
-
-    const allOperations = [
-      ...existingOperations,
-      newOperation
-    ].sort((a, b) => a.type === b.type
-      ? 0
-      : 0
-    );
-
     const operationsToValidate = [
       ...existingOperations.map((operation) => ({
         type: operation.type as OperationType,
@@ -330,8 +390,8 @@ export async function createOperation(
         createdAt: operation.createdAt
       })),
       {
-        type: newOperation.type,
-        quantity: newOperation.quantity,
+        type: data.type,
+        quantity: new Prisma.Decimal(data.quantity),
         operatedAt: data.operatedAt,
         createdAt: new Date()
       }
@@ -348,7 +408,7 @@ export async function createOperation(
 
     validateOperations(operationsToValidate);
 
-    return tx.investmentOperation.create({
+    const operation = await tx.investmentOperation.create({
       data: {
         type: data.type,
         quantity: data.quantity,
@@ -360,5 +420,28 @@ export async function createOperation(
         assetId
       }
     });
+
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "INVESTMENT_OPERATION",
+        entityId: operation.id,
+        userId,
+        details: {
+          assetId: asset.id,
+          assetName: asset.name,
+          assetTicker: asset.ticker,
+          type: operation.type,
+          quantity: operation.quantity.toString(),
+          unitPrice: operation.unitPrice.toString(),
+          totalAmount: operation.totalAmount.toFixed(2),
+          fees: operation.fees.toFixed(2),
+          operatedAt: operation.operatedAt.toISOString(),
+          description: operation.description
+        }
+      }
+    });
+
+    return operation;
   });
 }
