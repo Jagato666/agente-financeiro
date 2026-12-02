@@ -73,6 +73,21 @@ export async function createAccount(
       });
     }
 
+    // Registrar criação no histórico
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "ACCOUNT",
+        entityId: account.id,
+        userId,
+        details: {
+          name: account.name,
+          type: account.type,
+          openingBalance: account.openingBalance.toFixed(2)
+        }
+      }
+    });
+
     return account;
   });
 }
@@ -87,15 +102,48 @@ export async function updateAccount(
     isActive?: boolean;
   }
 ) {
-  const result = await prisma.account.updateMany({
-    where: { id: accountId, userId },
-    data
-  });
+  return prisma.$transaction(async (tx) => {
+    const account = await tx.account.findFirst({
+      where: {
+        id: accountId,
+        userId
+      }
+    });
 
-  if (result.count === 0) return null;
+    if (!account) {
+      return null;
+    }
 
-  return prisma.account.findFirst({
-    where: { id: accountId, userId }
+    const updatedAccount = await tx.account.update({
+      where: {
+        id: account.id
+      },
+      data
+    });
+
+    // Registrar atualização no histórico
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "ACCOUNT",
+        entityId: account.id,
+        userId,
+        details: {
+          before: {
+            name: account.name,
+            type: account.type,
+            isActive: account.isActive
+          },
+          after: {
+            name: updatedAccount.name,
+            type: updatedAccount.type,
+            isActive: updatedAccount.isActive
+          }
+        }
+      }
+    });
+
+    return updatedAccount;
   });
 }
 
@@ -104,10 +152,43 @@ export async function deactivateAccount(
   userId: string,
   accountId: string
 ) {
-  const result = await prisma.account.updateMany({
-    where: { id: accountId, userId },
-    data: { isActive: false }
-  });
+  return prisma.$transaction(async (tx) => {
+    const account = await tx.account.findFirst({
+      where: {
+        id: accountId,
+        userId
+      }
+    });
 
-  return result.count > 0;
+    if (!account) {
+      return false;
+    }
+
+    await tx.account.update({
+      where: {
+        id: account.id
+      },
+      data: {
+        isActive: false
+      }
+    });
+
+    // Registrar desativação no histórico
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "ACCOUNT",
+        entityId: account.id,
+        userId,
+        details: {
+          action: "DEACTIVATE",
+          name: account.name,
+          previousStatus: account.isActive,
+          newStatus: false
+        }
+      }
+    });
+
+    return true;
+  });
 }
