@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import './App.css'
 import './Auth.css'
 import './Accounts.css'
+import TransactionsPage from './TransactionsPage'
 
 type AuthUser = {
   id: string
@@ -491,7 +492,11 @@ function Dashboard({
               onClick={(event) => {
                 event.preventDefault()
 
-                if (item.label === 'Dashboard' || item.label === 'Contas') {
+                if (
+                  item.label === 'Dashboard' ||
+                  item.label === 'Contas' ||
+                  item.label === 'Movimentações'
+                ) {
                   setActivePage(item.label)
                 }
               }}
@@ -532,7 +537,13 @@ function Dashboard({
 
           <div className="topbar-right">
             <span className="status-indicator"></span>
-            <span>{activePage === 'Dashboard' ? 'Visão geral' : 'Gerenciar contas'}</span>
+            <span>
+              {activePage === 'Dashboard'
+                ? 'Visão geral'
+                : activePage === 'Contas'
+                  ? 'Gerenciar contas'
+                  : 'Controle financeiro'}
+            </span>
           </div>
         </header>
 
@@ -607,7 +618,15 @@ function Dashboard({
                     <p>Suas últimas receitas e despesas</p>
                   </div>
 
-                  <a href="#movimentacoes">Ver todas</a>
+                  <a
+                    href="#movimentacoes"
+                    onClick={(event) => {
+                      event.preventDefault()
+                      setActivePage('Movimentações')
+                    }}
+                  >
+                    Ver todas
+                  </a>
                 </div>
 
                 <div className="empty-state">
@@ -658,7 +677,10 @@ function Dashboard({
                             <strong>{account.name}</strong>
                             <span>{accountTypeLabels[account.type]}</span>
                           </div>
-                          <strong>{formatCurrency(Number(account.balance))}</strong>
+
+                          <strong>
+                            {formatCurrency(Number(account.balance))}
+                          </strong>
                         </div>
                       ))}
                   </div>
@@ -702,8 +724,12 @@ function Dashboard({
               Agente Financeiro · Controle suas finanças com inteligência.
             </footer>
           </section>
-        ) : (
+        ) : activePage === 'Contas' ? (
           <AccountsPage onAccountCreated={handleAccountCreated} />
+        ) : (
+          <TransactionsPage
+            onTransactionCreated={handleAccountCreated}
+          />
         )}
       </main>
     </div>
@@ -931,7 +957,13 @@ function AccountsPage({
                     <strong>
                       {formatCurrency(Number(account.balance || 0))}
                     </strong>
-                    <span className={account.isActive ? 'account-active' : 'account-inactive'}>
+                    <span
+                      className={
+                        account.isActive
+                          ? 'account-active'
+                          : 'account-inactive'
+                      }
+                    >
                       {account.isActive ? 'Ativa' : 'Inativa'}
                     </span>
                   </div>

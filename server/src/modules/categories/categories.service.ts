@@ -5,8 +5,7 @@ import { prisma } from "../../config/database.js";
 export async function getCategories(userId: string) {
   return prisma.category.findMany({
     where: {
-      userId,
-      isActive: true
+      userId
     },
     orderBy: {
       name: "asc"
@@ -45,8 +44,7 @@ export async function updateCategory(
   const result = await prisma.category.updateMany({
     where: {
       id: categoryId,
-      userId,
-      isActive: true
+      userId
     },
     data
   });
@@ -68,16 +66,7 @@ export async function deactivateCategory(
   userId: string,
   categoryId: string
 ) {
-  const result = await prisma.category.updateMany({
-    where: {
-      id: categoryId,
-      userId,
-      isActive: true
-    },
-    data: {
-      isActive: false
-    }
-  });
-
-  return result.count > 0;
+  // O modelo Category não possui isActive.
+  // A desativação será implementada quando esse campo existir no banco.
+  return false;
 }
