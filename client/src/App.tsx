@@ -1,5 +1,20 @@
 
+import { useEffect, useState, type FormEvent } from 'react'
 import './App.css'
+import './Auth.css'
+
+type AuthUser = {
+  id: string
+  name: string
+  email: string
+  createdAt: string
+}
+
+type AuthResponse = {
+  success: boolean
+  message?: string
+  user?: AuthUser
+}
 
 const menuItems = [
   { icon: '⌂', label: 'Dashboard', active: true },
@@ -14,6 +29,259 @@ const menuItems = [
 ]
 
 function App() {
+  const [user, setUser] = useState<AuthUser | null>(null)
+  const [checkingSession, setCheckingSession] = useState(true)
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  // Verifica se já existe uma sessão ativa
+  useEffect(() => {
+    async function checkSession() {
+      try {
+        const response = await fetch('/api/auth/me', {
+          credentials: 'include',
+        })
+
+        if (response.status === 401) {
+          setUser(null)
+          return
+        }
+
+        const data = (await response.json()) as AuthResponse
+
+        if (!response.ok) {
+          throw new Error(data.message || 'Erro ao verificar sessão.')
+        }
+
+        setUser(data.user ?? null)
+      } catch {
+        setError('Não foi possível conectar ao servidor. Verifique se o backend está iniciado.')
+      } finally {
+        setCheckingSession(false)
+      }
+    }
+
+    void checkSession()
+  }, [])
+
+  // Login e cadastro
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    setLoading(true)
+    setError('')
+
+    const endpoint =
+      mode === 'login' ? '/api/auth/login' : '/api/auth/register'
+
+    const body =
+      mode === 'login'
+        ? { email, password }
+        : { name, email, password }
+
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify(body),
+      })
+
+      const data = (await response.json()) as AuthResponse
+
+      if (!response.ok || !data.user) {
+        throw new Error(data.message || 'Não foi possível realizar a operação.')
+      }
+
+      setUser(data.user)
+      setName('')
+      setEmail('')
+      setPassword('')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Ocorreu um erro inesperado.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Encerrar sessão
+  async function handleLogout() {
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      })
+
+      if (!response.ok) {
+        throw new Error('Não foi possível encerrar a sessão.')
+      }
+
+      setUser(null)
+      setPassword('')
+      setError('')
+      setMode('login')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao sair da conta.',
+      )
+    }
+  }
+
+  if (checkingSession) {
+    return (
+      <div className="auth-loading">
+        <div className="loading-spinner" />
+        <span>Verificando sua sessão...</span>
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <main className="auth-page">
+        <section className="auth-card">
+          <div className="auth-brand">
+            <div className="brand-icon">A</div>
+            <div>
+              <strong>Agente Financeiro</strong>
+              <span>Controle inteligente</span>
+            </div>
+          </div>
+
+          <div className="auth-heading">
+            <p className="greeting">
+              {mode === 'login' ? 'BEM-VINDO DE VOLTA' : 'CRIE SUA CONTA'}
+            </p>
+
+            <h1>
+              {mode === 'login'
+                ? 'Entre na sua conta.'
+                : 'Comece sua jornada financeira.'}
+            </h1>
+
+            <p>
+              {mode === 'login'
+                ? 'Acesse seu espaço para acompanhar suas finanças.'
+                : 'Cadastre-se para organizar seu dinheiro em um só lugar.'}
+            </p>
+          </div>
+
+          <div className="auth-tabs">
+            <button
+              type="button"
+              className={mode === 'login' ? 'auth-tab active' : 'auth-tab'}
+              onClick={() => {
+                setMode('login')
+                setError('')
+              }}
+            >
+              Entrar
+            </button>
+
+            <button
+              type="button"
+              className={mode === 'register' ? 'auth-tab active' : 'auth-tab'}
+              onClick={() => {
+                setMode('register')
+                setError('')
+              }}
+            >
+              Criar conta
+            </button>
+          </div>
+
+          <form className="auth-form" onSubmit={handleSubmit}>
+            {mode === 'register' && (
+              <label>
+                Nome completo
+                <input
+                  type="text"
+                  placeholder="Seu nome"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  autoComplete="name"
+                  minLength={2}
+                  maxLength={80}
+                  required
+                />
+              </label>
+            )}
+
+            <label>
+              E-mail
+              <input
+                type="email"
+                placeholder="seuemail@exemplo.com"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="email"
+                required
+              />
+            </label>
+
+            <label>
+              Senha
+              <input
+                type="password"
+                placeholder="Digite sua senha"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete={
+                  mode === 'login' ? 'current-password' : 'new-password'
+                }
+                minLength={mode === 'register' ? 8 : undefined}
+                maxLength={72}
+                required
+              />
+            </label>
+
+            {error && <div className="auth-error">{error}</div>}
+
+            <button
+              type="submit"
+              className="auth-submit"
+              disabled={loading}
+            >
+              {loading
+                ? 'Aguarde...'
+                : mode === 'login'
+                  ? 'Entrar na minha conta'
+                  : 'Criar minha conta'}
+            </button>
+          </form>
+
+          <p className="auth-footer">
+            Seus dados financeiros são privados e protegidos.
+          </p>
+        </section>
+      </main>
+    )
+  }
+
+  return <Dashboard user={user} onLogout={handleLogout} />
+}
+
+function Dashboard({
+  user,
+  onLogout,
+}: {
+  user: AuthUser
+  onLogout: () => void
+}) {
   return (
     <div className="app-container">
       <aside className="sidebar">
@@ -42,12 +310,23 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="user-avatar">U</div>
-          <div className="user-info">
-            <strong>Meu perfil</strong>
-            <span>Minha conta</span>
+          <div className="user-avatar">
+            {user.name.charAt(0).toUpperCase()}
           </div>
-          <span className="user-menu">•••</span>
+
+          <div className="user-info">
+            <strong>{user.name}</strong>
+            <span>{user.email}</span>
+          </div>
+
+          <button
+            type="button"
+            className="logout-button"
+            onClick={onLogout}
+            title="Sair da conta"
+          >
+            ↪
+          </button>
         </div>
       </aside>
 
@@ -57,6 +336,7 @@ function App() {
             <span className="breadcrumb">Página inicial /</span>
             <strong>Dashboard</strong>
           </div>
+
           <div className="topbar-right">
             <span className="status-indicator"></span>
             <span>Visão geral</span>
@@ -67,11 +347,12 @@ function App() {
           <div className="welcome-section">
             <div>
               <p className="greeting">VISÃO GERAL</p>
-              <h1>Seu financeiro em um só lugar.</h1>
+              <h1>Olá, {user.name.split(' ')[0]}!</h1>
               <p className="welcome-description">
                 Acompanhe suas finanças e tenha mais controle sobre seu dinheiro.
               </p>
             </div>
+
             <div className="date-display">
               <span>HOJE</span>
               <strong>{new Date().toLocaleDateString('pt-BR')}</strong>
@@ -129,7 +410,9 @@ function App() {
               <div className="empty-state">
                 <div className="empty-icon">⇄</div>
                 <strong>Nenhuma movimentação por enquanto</strong>
-                <span>Quando você registrar movimentações, elas aparecerão aqui.</span>
+                <span>
+                  Quando você registrar movimentações, elas aparecerão aqui.
+                </span>
               </div>
             </article>
 
@@ -159,6 +442,7 @@ function App() {
                 </div>
                 <a href="#orcamentos">Ver todos</a>
               </div>
+
               <div className="simple-empty">
                 Seus orçamentos aparecerão aqui.
               </div>
@@ -172,6 +456,7 @@ function App() {
                 </div>
                 <a href="#metas">Ver todas</a>
               </div>
+
               <div className="simple-empty">
                 Suas metas aparecerão aqui.
               </div>
