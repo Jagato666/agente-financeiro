@@ -603,3 +603,83 @@
   background: #3d242b;
   color: #f0808b;
 }
+
+.patrimony-panel {
+  margin-bottom: 18px;
+}
+
+.patrimony-summary-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.patrimony-total-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: #f0f0f5;
+  letter-spacing: -0.5px;
+}
+
+.patrimony-pills {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #9294a5;
+}
+
+.patrimony-chart-wrapper {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.patrimony-svg {
+  width: 100%;
+  height: 180px;
+  overflow: visible;
+}
+
+.patrimony-point-group {
+  cursor: pointer;
+}
+
+.patrimony-point-circle {
+  transition: r 0.15s ease, stroke-width 0.15s ease;
+}
+
+.patrimony-point-group:hover .patrimony-point-circle,
+.patrimony-point-group.selected .patrimony-point-circle {
+  r: 6;
+  stroke-width: 3;
+}
+
+.patrimony-axis-labels {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  text-align: center;
+  font-size: 11px;
+  color: #9fa1b3;
+  font-weight: 600;
+}
+
+.patrimony-axis-labels span {
+  cursor: pointer;
+  padding: 4px 0;
+  border-radius: 6px;
+}
+
+.patrimony-axis-labels span.selected {
+  color: #a69cff;
+  background: rgba(117, 105, 232, 0.12);
+}
+
+@media (max-width: 680px) {
+  .patrimony-summary-right {
+    align-items: flex-start;
+  }
+}

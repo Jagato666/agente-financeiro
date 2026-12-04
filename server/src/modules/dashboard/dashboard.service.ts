@@ -37,6 +37,49 @@ function calculatePercentageChange(
   );
 }
 
+function calculateAssetInvestedUntil(
+  operations: Array<{
+    type: "BUY" | "SELL" | "DIVIDEND";
+    quantity: Prisma.Decimal;
+    totalAmount: Prisma.Decimal;
+    fees: Prisma.Decimal;
+    operatedAt: Date;
+  }>,
+  cutoffExclusive?: Date
+): Prisma.Decimal {
+  let quantity = new Prisma.Decimal(0);
+  let investedAmount = new Prisma.Decimal(0);
+
+  for (const op of operations) {
+    if (cutoffExclusive && op.operatedAt >= cutoffExclusive) {
+      break;
+    }
+
+    const amount = new Prisma.Decimal(op.totalAmount);
+    const fees = new Prisma.Decimal(op.fees);
+
+    if (op.type === "BUY") {
+      quantity = quantity.plus(op.quantity);
+      investedAmount = investedAmount.plus(amount.plus(fees));
+    } else if (op.type === "SELL") {
+      const averageCost = quantity.equals(0)
+        ? new Prisma.Decimal(0)
+        : investedAmount.dividedBy(quantity);
+      const soldQuantity = new Prisma.Decimal(op.quantity);
+      const costOfSold = averageCost.times(soldQuantity);
+
+      quantity = quantity.minus(soldQuantity);
+      investedAmount = investedAmount.minus(costOfSold);
+    }
+  }
+
+  if (quantity.lessThanOrEqualTo(0)) {
+    return new Prisma.Decimal(0);
+  }
+
+  return investedAmount;
+}
+
 export async function getDashboardSummary(
   userId: string,
   referenceDate: Date = new Date()
@@ -47,14 +90,15 @@ export async function getDashboardSummary(
   const startOfCurrentMonth = new Date(currentYear, currentMonth, 1, 0, 0, 0, 0);
   const startOfNextMonth = new Date(currentYear, currentMonth + 1, 1, 0, 0, 0, 0);
 
-  const [accounts, transactions] = await Promise.all([
+  const [accounts, transactions, investmentAssets] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
       include: {
         ledgerEntries: {
           select: {
             type: true,
-            amount: true
+            amount: true,
+            occurredAt: true
           }
         }
       },
@@ -89,6 +133,27 @@ export async function getDashboardSummary(
             id: true,
             name: true,
             color: true
+          }
+        }
+      }
+    }),
+    prisma.investmentAsset.findMany({
+      where: {
+        userId,
+        isActive: true
+      },
+      include: {
+        operations: {
+          orderBy: [
+            { operatedAt: "asc" },
+            { createdAt: "asc" }
+          ],
+          select: {
+            type: true,
+            quantity: true,
+            totalAmount: true,
+            fees: true,
+            operatedAt: true
           }
         }
       }
@@ -373,6 +438,68 @@ export async function getDashboardSummary(
     category: tx.category
   }));
 
+  const activeAccountRecords = accounts.filter((account) => account.isActive);
+
+  let currentInvestedBalance = new Prisma.Decimal(0);
+  for (const asset of investmentAssets) {
+    currentInvestedBalance = currentInvestedBalance.plus(
+      calculateAssetInvestedUntil(asset.operations)
+    );
+  }
+
+  const patrimonyPoints = monthlyBuckets.map((bucket) => {
+    let bucketAccountsBalance = new Prisma.Decimal(0);
+
+    for (const account of activeAccountRecords) {
+      for (const entry of account.ledgerEntries) {
+        if (entry.occurredAt < bucket.end) {
+          if (entry.type === "CREDIT") {
+            bucketAccountsBalance = bucketAccountsBalance.plus(entry.amount);
+          } else if (entry.type === "DEBIT") {
+            bucketAccountsBalance = bucketAccountsBalance.minus(entry.amount);
+          }
+        }
+      }
+    }
+
+    let bucketInvestedBalance = new Prisma.Decimal(0);
+    for (const asset of investmentAssets) {
+      bucketInvestedBalance = bucketInvestedBalance.plus(
+        calculateAssetInvestedUntil(asset.operations, bucket.end)
+      );
+    }
+
+    const totalPatrimony = bucketAccountsBalance.plus(bucketInvestedBalance);
+
+    return {
+      month: bucket.month,
+      year: bucket.year,
+      label: bucket.label,
+      fullLabel: bucket.fullLabel,
+      accountsBalance: bucketAccountsBalance.toFixed(2),
+      investedBalance: bucketInvestedBalance.toFixed(2),
+      totalPatrimony: totalPatrimony.toFixed(2),
+      totalDecimal: totalPatrimony
+    };
+  });
+
+  const currentTotalPatrimony = availableBalance.plus(currentInvestedBalance);
+  const firstBucketPatrimony =
+    patrimonyPoints[0]?.totalDecimal ?? new Prisma.Decimal(0);
+  const patrimonyPeriodDiff = currentTotalPatrimony.minus(firstBucketPatrimony);
+
+  const patrimonyEvolution = {
+    currentPatrimony: currentTotalPatrimony.toFixed(2),
+    accountsBalance: availableBalance.toFixed(2),
+    investedBalance: currentInvestedBalance.toFixed(2),
+    periodChangeAmount: patrimonyPeriodDiff.toFixed(2),
+    periodChangePercent: calculatePercentageChange(
+      currentTotalPatrimony,
+      firstBucketPatrimony
+    ),
+    series: patrimonyPoints.map(({ totalDecimal: _ignored, ...point }) => point)
+  };
+
   return {
     availableBalance: availableBalance.toFixed(2),
     activeAccountsCount: activeAccounts.length,
@@ -392,6 +519,7 @@ export async function getDashboardSummary(
     upcomingBillsCount: pendingExpenseTransactions.length,
     upcomingBillsTotalAmount: upcomingBillsTotalAmount.toFixed(2),
     recentTransactions,
+    patrimonyEvolution,
     accounts: activeAccounts
   };
 }

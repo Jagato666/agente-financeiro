@@ -81,6 +81,25 @@ type RecentTransactionItem = {
   } | null
 }
 
+type PatrimonyPoint = {
+  month: number
+  year: number
+  label: string
+  fullLabel: string
+  accountsBalance: string
+  investedBalance: string
+  totalPatrimony: string
+}
+
+type PatrimonyEvolution = {
+  currentPatrimony: string
+  accountsBalance: string
+  investedBalance: string
+  periodChangeAmount: string
+  periodChangePercent: number | null
+  series: PatrimonyPoint[]
+}
+
 type DashboardPayload = {
   availableBalance: string
   activeAccountsCount: number
@@ -100,6 +119,7 @@ type DashboardPayload = {
   upcomingBillsCount: number
   upcomingBillsTotalAmount: string
   recentTransactions: RecentTransactionItem[]
+  patrimonyEvolution: PatrimonyEvolution
   accounts: DashboardAccount[]
 }
 
@@ -220,6 +240,9 @@ export default function DashboardPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null)
+  const [selectedPatrimonyIndex, setSelectedPatrimonyIndex] = useState<
+    number | null
+  >(null)
 
   useEffect(() => {
     let active = true
@@ -390,6 +413,64 @@ export default function DashboardPage({
   const upcomingBillsCount = data?.upcomingBillsCount ?? 0
   const upcomingBillsTotal = Number(data?.upcomingBillsTotalAmount ?? 0)
   const recentTransactions = data?.recentTransactions ?? []
+
+  const patrimony = data?.patrimonyEvolution
+  const patrimonySeries = patrimony?.series ?? []
+  const patrimonyValues = patrimonySeries.map((p) => Number(p.totalPatrimony))
+  const minPatrimony =
+    patrimonyValues.length > 0 ? Math.min(...patrimonyValues) : 0
+  const maxPatrimony =
+    patrimonyValues.length > 0 ? Math.max(...patrimonyValues) : 0
+  const patrimonyRange = maxPatrimony - minPatrimony
+  const hasAnyPatrimonyActivity =
+    patrimonySeries.some(
+      (p) =>
+        Number(p.totalPatrimony) !== 0 ||
+        Number(p.accountsBalance) !== 0 ||
+        Number(p.investedBalance) !== 0,
+    ) || activeAccountsCount > 0
+
+  const svgWidth = 600
+  const svgHeight = 160
+  const padX = 48
+  const padTop = 20
+  const padBottom = 18
+
+  const patrimonyCoords = patrimonySeries.map((point, index) => {
+    const x =
+      patrimonySeries.length > 1
+        ? padX +
+          (index / (patrimonySeries.length - 1)) * (svgWidth - padX * 2)
+        : svgWidth / 2
+    const val = Number(point.totalPatrimony)
+    const y =
+      patrimonyRange === 0
+        ? svgHeight / 2
+        : padTop +
+          (1 - (val - minPatrimony) / patrimonyRange) *
+            (svgHeight - padTop - padBottom)
+
+    return { ...point, x, y, val }
+  })
+
+  const patrimonyLinePath = patrimonyCoords
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
+    .join(' ')
+
+  const patrimonyAreaPath =
+    patrimonyCoords.length > 0
+      ? `${patrimonyLinePath} L ${patrimonyCoords[patrimonyCoords.length - 1].x} ${svgHeight - 4} L ${patrimonyCoords[0].x} ${svgHeight - 4} Z`
+      : ''
+
+  const activePatrimonyIdx =
+    selectedPatrimonyIndex ?? Math.max(0, patrimonyCoords.length - 1)
+  const activePatrimonyPoint = patrimonyCoords[activePatrimonyIdx] ?? null
+  const patrimonyBadge = patrimony
+    ? formatVariationBadge(
+        patrimony.periodChangePercent,
+        Number(patrimony.periodChangeAmount),
+      )
+    : null
   const donutRadius = 54
   const donutCircumference = 2 * Math.PI * donutRadius
   const donutSegments = expensesByCategory.reduce<{
@@ -589,6 +670,184 @@ export default function DashboardPage({
                 Diferença: {formatSignedCurrency(Number(comparison.resultDiff))}
               </span>
             </div>
+          </div>
+        )}
+      </article>
+
+      <article className="panel patrimony-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Evolução patrimonial</h2>
+            <p>Trajetória do seu patrimônio (contas ativas + investimentos) nos últimos 6 meses</p>
+          </div>
+
+          {patrimony && !loading && (
+            <div className="patrimony-summary-right">
+              <strong className="patrimony-total-value">
+                {formatCurrency(Number(patrimony.currentPatrimony))}
+              </strong>
+              <div className="patrimony-pills">
+                <span>
+                  Contas: {formatCurrency(Number(patrimony.accountsBalance))}
+                </span>
+                <span>·</span>
+                <span>
+                  Investimentos:{' '}
+                  {formatCurrency(Number(patrimony.investedBalance))}
+                </span>
+                {patrimonyBadge && (
+                  <span className={`comparison-badge ${patrimonyBadge.tone}`}>
+                    {patrimonyBadge.text} (6m)
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {loading ? (
+          <div className="simple-empty">
+            Carregando evolução patrimonial...
+          </div>
+        ) : !hasAnyPatrimonyActivity ? (
+          <div className="empty-state">
+            <div className="empty-icon">↗</div>
+            <strong>Sem patrimônio registrado ainda</strong>
+            <span>
+              Cadastre contas ou investimentos para acompanhar a evolução do seu
+              patrimônio mês a mês.
+            </span>
+          </div>
+        ) : (
+          <div className="patrimony-chart-wrapper">
+            <svg
+              className="patrimony-svg"
+              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <linearGradient
+                  id="patrimonyAreaGrad"
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="1"
+                >
+                  <stop offset="0%" stopColor="#7569e8" stopOpacity="0.38" />
+                  <stop offset="100%" stopColor="#7569e8" stopOpacity="0.0" />
+                </linearGradient>
+              </defs>
+
+              <line
+                x1={padX}
+                y1={padTop}
+                x2={svgWidth - padX}
+                y2={padTop}
+                stroke="rgba(255,255,255,0.05)"
+                strokeDasharray="4 4"
+              />
+              <line
+                x1={padX}
+                y1={svgHeight / 2}
+                x2={svgWidth - padX}
+                y2={svgHeight / 2}
+                stroke="rgba(255,255,255,0.05)"
+                strokeDasharray="4 4"
+              />
+              <line
+                x1={padX}
+                y1={svgHeight - padBottom}
+                x2={svgWidth - padX}
+                y2={svgHeight - padBottom}
+                stroke="rgba(255,255,255,0.08)"
+              />
+
+              {patrimonyAreaPath && (
+                <path d={patrimonyAreaPath} fill="url(#patrimonyAreaGrad)" />
+              )}
+
+              {patrimonyLinePath && (
+                <path
+                  d={patrimonyLinePath}
+                  fill="none"
+                  stroke="#a69cff"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {patrimonyCoords.map((pt, index) => {
+                const isSelected = index === activePatrimonyIdx
+
+                return (
+                  <g
+                    key={`${pt.year}-${pt.month}`}
+                    className={`patrimony-point-group ${isSelected ? 'selected' : ''}`}
+                    onMouseEnter={() => setSelectedPatrimonyIndex(index)}
+                    onClick={() => setSelectedPatrimonyIndex(index)}
+                  >
+                    <circle
+                      className="patrimony-point-circle"
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isSelected ? 5.5 : 4}
+                      fill="#1b1c25"
+                      stroke="#a69cff"
+                      strokeWidth={isSelected ? 3 : 2}
+                    />
+                    <title>
+                      {`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
+                    </title>
+                  </g>
+                )
+              })}
+            </svg>
+
+            <div className="patrimony-axis-labels">
+              {patrimonyCoords.map((pt, index) => (
+                <span
+                  key={`${pt.year}-${pt.month}`}
+                  className={index === activePatrimonyIdx ? 'selected' : ''}
+                  onMouseEnter={() => setSelectedPatrimonyIndex(index)}
+                  onClick={() => setSelectedPatrimonyIndex(index)}
+                >
+                  {pt.label}
+                </span>
+              ))}
+            </div>
+
+            {activePatrimonyPoint && (
+              <div className="bar-chart-detail">
+                <strong>{activePatrimonyPoint.fullLabel}</strong>
+                <div className="bar-chart-metrics">
+                  <span>
+                    Patrimônio total:{' '}
+                    <strong>
+                      {formatCurrency(
+                        Number(activePatrimonyPoint.totalPatrimony),
+                      )}
+                    </strong>
+                  </span>
+                  <span>
+                    Contas:{' '}
+                    <strong>
+                      {formatCurrency(
+                        Number(activePatrimonyPoint.accountsBalance),
+                      )}
+                    </strong>
+                  </span>
+                  <span>
+                    Investimentos:{' '}
+                    <strong>
+                      {formatCurrency(
+                        Number(activePatrimonyPoint.investedBalance),
+                      )}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </article>
