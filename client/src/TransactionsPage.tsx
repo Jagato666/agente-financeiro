@@ -167,6 +167,12 @@ export default function TransactionsPage({
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [categoryFilter, setCategoryFilter] = useState('ALL')
+  const [startDateFilter, setStartDateFilter] = useState('')
+  const [endDateFilter, setEndDateFilter] = useState('')
+  const [periodPreset, setPeriodPreset] = useState<
+    'ALL' | 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_30_DAYS' | 'CUSTOM'
+  >('ALL')
 
   const [recDescription, setRecDescription] = useState('')
   const [recAmount, setRecAmount] = useState('')
@@ -306,9 +312,112 @@ export default function TransactionsPage({
       const matchesStatus =
         statusFilter === 'ALL' || transaction.status === statusFilter
 
-      return matchesSearch && matchesType && matchesStatus
+      const matchesCategory =
+        categoryFilter === 'ALL' ||
+        (categoryFilter === 'NONE'
+          ? !transaction.category
+          : transaction.category?.id === categoryFilter)
+
+      const refDateKey = (
+        transaction.paidAt ||
+        transaction.dueDate ||
+        transaction.createdAt
+      ).slice(0, 10)
+
+      const matchesStartDate = !startDateFilter || refDateKey >= startDateFilter
+      const matchesEndDate = !endDateFilter || refDateKey <= endDateFilter
+
+      return (
+        matchesSearch &&
+        matchesType &&
+        matchesStatus &&
+        matchesCategory &&
+        matchesStartDate &&
+        matchesEndDate
+      )
     })
-  }, [transactions, search, typeFilter, statusFilter])
+  }, [
+    transactions,
+    search,
+    typeFilter,
+    statusFilter,
+    categoryFilter,
+    startDateFilter,
+    endDateFilter,
+  ])
+
+  const hasActiveFilters =
+    search.trim() !== '' ||
+    typeFilter !== 'ALL' ||
+    statusFilter !== 'ALL' ||
+    categoryFilter !== 'ALL' ||
+    startDateFilter !== '' ||
+    endDateFilter !== ''
+
+  const filteredSummary = useMemo(() => {
+    let income = 0
+    let expense = 0
+
+    for (const tx of filteredTransactions) {
+      if (tx.status === 'CANCELLED') continue
+      const val = Number(tx.amount || 0)
+      if (tx.type === 'INCOME') income += val
+      else expense += val
+    }
+
+    return { income, expense, balance: income - expense }
+  }, [filteredTransactions])
+
+  function applyPeriodPreset(
+    preset: 'ALL' | 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_30_DAYS',
+  ) {
+    setPeriodPreset(preset)
+    const now = new Date()
+
+    const toIsoDate = (date: Date) => {
+      const y = date.getFullYear()
+      const m = String(date.getMonth() + 1).padStart(2, '0')
+      const d = String(date.getDate()).padStart(2, '0')
+      return `${y}-${m}-${d}`
+    }
+
+    if (preset === 'ALL') {
+      setStartDateFilter('')
+      setEndDateFilter('')
+      return
+    }
+
+    if (preset === 'THIS_MONTH') {
+      setStartDateFilter(toIsoDate(new Date(now.getFullYear(), now.getMonth(), 1)))
+      setEndDateFilter(
+        toIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
+      )
+      return
+    }
+
+    if (preset === 'LAST_MONTH') {
+      setStartDateFilter(
+        toIsoDate(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+      )
+      setEndDateFilter(toIsoDate(new Date(now.getFullYear(), now.getMonth(), 0)))
+      return
+    }
+
+    const thirtyDaysAgo = new Date(now)
+    thirtyDaysAgo.setDate(now.getDate() - 30)
+    setStartDateFilter(toIsoDate(thirtyDaysAgo))
+    setEndDateFilter(toIsoDate(now))
+  }
+
+  function handleClearAllFilters() {
+    setSearch('')
+    setTypeFilter('ALL')
+    setStatusFilter('ALL')
+    setCategoryFilter('ALL')
+    setStartDateFilter('')
+    setEndDateFilter('')
+    setPeriodPreset('ALL')
+  }
 
   function resetForm() {
     setEditingId(null)
@@ -918,26 +1027,132 @@ export default function TransactionsPage({
               )}
             </div>
 
-            <div className="transaction-filter-row">
+            <div className="transaction-filter-row-3">
               <select
-                value={typeFilter}
-                onChange={(event) => setTypeFilter(event.target.value)}
+                value={categoryFilter}
+                onChange={(event) => setCategoryFilter(event.target.value)}
+                aria-label="Filtrar por categoria"
               >
-                <option value="ALL">Todas</option>
-                <option value="INCOME">Receitas</option>
-                <option value="EXPENSE">Despesas</option>
+                <option value="ALL">Todas as categorias</option>
+                <option value="NONE">Sem categoria</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
               </select>
 
               <select
                 value={statusFilter}
                 onChange={(event) => setStatusFilter(event.target.value)}
+                aria-label="Filtrar por status"
               >
-                <option value="ALL">Todas as situações</option>
+                <option value="ALL">Todos os status</option>
                 <option value="PENDING">Pendentes</option>
                 <option value="PAID">Pagas / Recebidas</option>
                 <option value="CANCELLED">Canceladas</option>
               </select>
+
+              <select
+                value={typeFilter}
+                onChange={(event) => setTypeFilter(event.target.value)}
+                aria-label="Filtrar por tipo"
+              >
+                <option value="ALL">Todos os tipos</option>
+                <option value="INCOME">Receitas</option>
+                <option value="EXPENSE">Despesas</option>
+              </select>
             </div>
+
+            <div className="period-presets">
+              <button
+                type="button"
+                className={`period-preset-btn ${periodPreset === 'ALL' ? 'active' : ''}`}
+                onClick={() => applyPeriodPreset('ALL')}
+              >
+                Todo período
+              </button>
+              <button
+                type="button"
+                className={`period-preset-btn ${periodPreset === 'THIS_MONTH' ? 'active' : ''}`}
+                onClick={() => applyPeriodPreset('THIS_MONTH')}
+              >
+                Este mês
+              </button>
+              <button
+                type="button"
+                className={`period-preset-btn ${periodPreset === 'LAST_MONTH' ? 'active' : ''}`}
+                onClick={() => applyPeriodPreset('LAST_MONTH')}
+              >
+                Mês passado
+              </button>
+              <button
+                type="button"
+                className={`period-preset-btn ${periodPreset === 'LAST_30_DAYS' ? 'active' : ''}`}
+                onClick={() => applyPeriodPreset('LAST_30_DAYS')}
+              >
+                Últimos 30 dias
+              </button>
+            </div>
+
+            <div className="transaction-filter-row">
+              <label className="period-date-field">
+                De
+                <input
+                  type="date"
+                  value={startDateFilter}
+                  onChange={(event) => {
+                    setStartDateFilter(event.target.value)
+                    setPeriodPreset('CUSTOM')
+                  }}
+                />
+              </label>
+
+              <label className="period-date-field">
+                Até
+                <input
+                  type="date"
+                  value={endDateFilter}
+                  onChange={(event) => {
+                    setEndDateFilter(event.target.value)
+                    setPeriodPreset('CUSTOM')
+                  }}
+                />
+              </label>
+            </div>
+
+            {(hasActiveFilters || filteredTransactions.length > 0) && (
+              <div className="filtered-summary-bar">
+                <div className="filtered-summary-metrics">
+                  <span>
+                    Receitas:{' '}
+                    <strong className="income-text">
+                      {currency(filteredSummary.income)}
+                    </strong>
+                  </span>
+                  <span>
+                    Despesas:{' '}
+                    <strong className="expense-text">
+                      {currency(filteredSummary.expense)}
+                    </strong>
+                  </span>
+                  <span>
+                    Saldo:{' '}
+                    <strong>{currency(filteredSummary.balance)}</strong>
+                  </span>
+                </div>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    className="tx-action-btn"
+                    onClick={handleClearAllFilters}
+                  >
+                    Limpar filtros
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {loading ? (

@@ -26,16 +26,21 @@ function removeReceiptFileSafe(receiptPath: string | null | undefined) {
   }
 }
 
-// Listar movimentações do usuário (com busca opcional por descrição)
+// Listar movimentações do usuário (com busca e filtros opcionais)
 export async function getTransactions(
   userId: string,
   filters?: {
     search?: string;
+    type?: "INCOME" | "EXPENSE";
+    status?: "PENDING" | "PAID" | "CANCELLED";
+    categoryId?: string;
+    startDate?: string;
+    endDate?: string;
   }
 ) {
   await syncRecurringExpenses(userId);
 
-  return prisma.transaction.findMany({
+  const transactions = await prisma.transaction.findMany({
     where: {
       userId,
       ...(filters?.search
@@ -45,7 +50,14 @@ export async function getTransactions(
               mode: "insensitive"
             }
           }
-        : {})
+        : {}),
+      ...(filters?.type ? { type: filters.type } : {}),
+      ...(filters?.status ? { status: filters.status } : {}),
+      ...(filters?.categoryId === "NONE"
+        ? { categoryId: null }
+        : filters?.categoryId
+          ? { categoryId: filters.categoryId }
+          : {})
     },
     include: {
       account: {
@@ -66,6 +78,25 @@ export async function getTransactions(
     orderBy: {
       createdAt: "desc"
     }
+  });
+
+  if (!filters?.startDate && !filters?.endDate) {
+    return transactions;
+  }
+
+  return transactions.filter((tx) => {
+    const referenceDate = tx.paidAt ?? tx.dueDate ?? tx.createdAt;
+    const dateKey = referenceDate.toISOString().slice(0, 10);
+
+    if (filters.startDate && dateKey < filters.startDate) {
+      return false;
+    }
+
+    if (filters.endDate && dateKey > filters.endDate) {
+      return false;
+    }
+
+    return true;
   });
 }
 

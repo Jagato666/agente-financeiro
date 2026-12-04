@@ -105,7 +105,20 @@ const allowedReceiptMimes = [
 
 // Validação para filtros de listagem de movimentações
 export const listTransactionsQuerySchema = z.object({
-  search: z.string().trim().max(120).optional()
+  search: z.string().trim().max(120).optional(),
+  type: z.enum(transactionTypes).optional(),
+  status: z.enum(["PENDING", "PAID", "CANCELLED"] as const).optional(),
+  categoryId: z
+    .union([z.literal("NONE"), z.string().uuid("Categoria inválida.")])
+    .optional(),
+  startDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inicial inválida.")
+    .optional(),
+  endDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data final inválida.")
+    .optional()
 });
 
 // Validação para anexar comprovante

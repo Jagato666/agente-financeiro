@@ -470,3 +470,76 @@
   border-color: #7569e8;
   color: #e8e9f0;
 }
+
+.transaction-filter-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.period-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.period-preset-btn {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #353642;
+  background: #171821;
+  color: #a0a2b1;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.period-preset-btn:hover {
+  border-color: #7569e8;
+  color: #e8e9f0;
+}
+
+.period-preset-btn.active {
+  background: #292642;
+  border-color: #7569e8;
+  color: #a69cff;
+}
+
+.period-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #8f91a2;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.filtered-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 13px;
+  border-radius: 8px;
+  background: #15161e;
+  border: 1px solid #2b2c37;
+  font-size: 11px;
+  color: #9fa1b3;
+}
+
+.filtered-summary-metrics {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .transaction-filter-row-3 {
+    grid-template-columns: 1fr;
+  }
+}
