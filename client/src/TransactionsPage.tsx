@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import './Transactions.css'
 
@@ -12,8 +11,8 @@ type Category = {
   id: string
   name: string
   type: 'INCOME' | 'EXPENSE'
-  color: string
-  isActive: boolean
+  color: string | null
+  isActive?: boolean
 }
 
 type Transaction = {
@@ -33,7 +32,7 @@ type Transaction = {
   category: {
     id: string
     name: string
-    color: string
+    color: string | null
   } | null
 }
 
@@ -148,7 +147,7 @@ export default function TransactionsPage({
   }, [])
 
   const availableCategories = categories.filter(
-    (category) => category.type === type && category.isActive,
+    (category) => category.type === type && category.isActive !== false,
   )
 
   const filteredTransactions = useMemo(() => {

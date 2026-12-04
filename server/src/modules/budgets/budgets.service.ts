@@ -143,8 +143,7 @@ export async function createBudget(
       where: {
         id: data.categoryId,
         userId,
-        type: "EXPENSE",
-        isActive: true
+        type: "EXPENSE"
       }
     });
 

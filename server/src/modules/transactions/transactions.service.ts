@@ -58,8 +58,7 @@ export async function createTransaction(
         where: {
           id: data.categoryId,
           userId,
-          type: data.type,
-          isActive: true
+          type: data.type
         }
       });
 
@@ -170,8 +169,7 @@ export async function updateTransaction(
         where: {
           id: data.categoryId,
           userId,
-          type: existing.type,
-          isActive: true
+          type: existing.type
         }
       });
 

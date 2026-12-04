@@ -2,6 +2,7 @@
 import bcrypt from "../../../node_modules/bcryptjs/umd/index.js";
 
 import { prisma } from "../../config/database.js";
+import { ensureDefaultCategories } from "../categories/categories.service.js";
 
 // Cadastrar um novo usuário
 export async function registerUser(data: {
@@ -37,6 +38,9 @@ export async function registerUser(data: {
       createdAt: true
     }
   });
+
+  // Cria as categorias padrão para o novo usuário
+  await ensureDefaultCategories(user.id);
 
   return user;
 }
