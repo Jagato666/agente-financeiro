@@ -7,6 +7,14 @@ const transactionTypes = ["INCOME", "EXPENSE"] as const;
 // Situação da movimentação
 const transactionStatuses = ["PENDING", "PAID"] as const;
 
+const normalizedDateInputSchema = z.preprocess(
+  (value) =>
+    typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())
+      ? `${value.trim()}T12:00:00.000Z`
+      : value,
+  z.coerce.date().optional().nullable()
+);
+
 // Validação para criar uma movimentação
 export const createTransactionSchema = z.object({
   description: z
@@ -36,7 +44,9 @@ export const createTransactionSchema = z.object({
   dueDate: z.coerce
     .date()
     .optional()
-    .nullable()
+    .nullable(),
+
+  paidAt: normalizedDateInputSchema
 });
 
 // Validação para atualizar uma movimentação
@@ -73,8 +83,15 @@ export const updateTransactionSchema = z.object({
   dueDate: z.coerce
     .date()
     .optional()
-    .nullable()
+    .nullable(),
+
+  paidAt: normalizedDateInputSchema
 }).refine(
   (data) => Object.keys(data).length > 0,
   "Informe pelo menos um campo para atualizar."
 );
+
+// Validação para confirmar pagamento com data opcional
+export const payTransactionSchema = z.object({
+  paidAt: normalizedDateInputSchema
+});

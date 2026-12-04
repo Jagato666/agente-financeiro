@@ -5,7 +5,8 @@ import { requireAuth, AuthRequest } from "../../middlewares/auth.js";
 
 import {
   createTransactionSchema,
-  updateTransactionSchema
+  updateTransactionSchema,
+  payTransactionSchema
 } from "./transactions.schemas.js";
 
 import {
@@ -130,9 +131,12 @@ router.post("/:id/pay", async (req: AuthRequest, res) => {
       });
     }
 
+    const parsedBody = payTransactionSchema.parse(req.body ?? {});
+
     const transaction = await payTransaction(
       req.userId!,
-      transactionId
+      transactionId,
+      parsedBody.paidAt
     );
 
     return res.json({

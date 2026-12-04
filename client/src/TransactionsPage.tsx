@@ -60,6 +60,14 @@ function toInputDate(value: string | null) {
   return value.slice(0, 10)
 }
 
+function getTodayInputDate() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 export default function TransactionsPage({
   onTransactionCreated,
 }: {
@@ -74,6 +82,9 @@ export default function TransactionsPage({
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [payingId, setPayingId] = useState<string | null>(null)
+  const [inlinePayDate, setInlinePayDate] = useState('')
+  const [confirmingPayId, setConfirmingPayId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
 
   const [error, setError] = useState('')
@@ -86,6 +97,7 @@ export default function TransactionsPage({
   const [accountId, setAccountId] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [dueDate, setDueDate] = useState('')
+  const [paidAt, setPaidAt] = useState('')
 
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('ALL')
@@ -202,6 +214,7 @@ export default function TransactionsPage({
     setStatus('PENDING')
     setCategoryId('')
     setDueDate('')
+    setPaidAt('')
     setAccountId((current) =>
       accounts.some((acc) => acc.id === current)
         ? current
@@ -218,9 +231,17 @@ export default function TransactionsPage({
     setAccountId(transaction.account.id)
     setCategoryId(transaction.category?.id || '')
     setDueDate(toInputDate(transaction.dueDate))
+    setPaidAt(
+      transaction.paidAt
+        ? toInputDate(transaction.paidAt)
+        : transaction.status === 'PAID'
+          ? getTodayInputDate()
+          : '',
+    )
     setError('')
     setSuccess('')
     setConfirmDeleteId(null)
+    setPayingId(null)
   }
 
   async function handleSubmitTransaction(event: FormEvent<HTMLFormElement>) {
@@ -250,6 +271,7 @@ export default function TransactionsPage({
           accountId,
           categoryId: categoryId || null,
           dueDate: dueDate || null,
+          paidAt: status === 'PAID' ? paidAt || getTodayInputDate() : null,
         }),
       })
 
@@ -322,6 +344,48 @@ export default function TransactionsPage({
       )
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  async function handleConfirmPayment(transactionId: string) {
+    setConfirmingPayId(transactionId)
+    setError('')
+    setSuccess('')
+
+    try {
+      const response = await fetch(`/api/transactions/${transactionId}/pay`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          paidAt: inlinePayDate || getTodayInputDate(),
+        }),
+      })
+
+      const data = (await response.json()) as ApiResponse<{
+        transaction?: Transaction
+      }>
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Não foi possível confirmar o pagamento.',
+        )
+      }
+
+      setPayingId(null)
+      setSuccess(data.message || 'Movimentação paga com sucesso!')
+      setReloadKey((current) => current + 1)
+      onTransactionCreated()
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao confirmar pagamento.',
+      )
+    } finally {
+      setConfirmingPayId(null)
     }
   }
 
@@ -439,9 +503,15 @@ export default function TransactionsPage({
                   Situação
                   <select
                     value={status}
-                    onChange={(event) =>
-                      setStatus(event.target.value as 'PENDING' | 'PAID')
-                    }
+                    onChange={(event) => {
+                      const nextStatus = event.target.value as
+                        | 'PENDING'
+                        | 'PAID'
+                      setStatus(nextStatus)
+                      if (nextStatus === 'PAID' && !paidAt) {
+                        setPaidAt(getTodayInputDate())
+                      }
+                    }}
                   >
                     <option value="PENDING">Pendente</option>
                     <option value="PAID">Paga / Recebida</option>
@@ -457,6 +527,18 @@ export default function TransactionsPage({
                   />
                 </label>
               </div>
+
+              {status === 'PAID' && (
+                <label>
+                  Data de pagamento / recebimento
+                  <input
+                    type="date"
+                    value={paidAt}
+                    onChange={(event) => setPaidAt(event.target.value)}
+                    required
+                  />
+                </label>
+              )}
 
               {error && <div className="auth-error">{error}</div>}
               {success && <div className="account-success">{success}</div>}
@@ -569,9 +651,11 @@ export default function TransactionsPage({
                       {transaction.category?.name || 'Sem categoria'}
                     </span>
                     <small>
-                      {transaction.dueDate
-                        ? `Vencimento: ${formatDate(transaction.dueDate)}`
-                        : `Criada em: ${formatDate(transaction.createdAt)}`}
+                      {transaction.status === 'PAID' && transaction.paidAt
+                        ? `${transaction.type === 'INCOME' ? 'Recebida' : 'Paga'} em: ${formatDate(transaction.paidAt)}`
+                        : transaction.dueDate
+                          ? `Vencimento: ${formatDate(transaction.dueDate)}`
+                          : `Criada em: ${formatDate(transaction.createdAt)}`}
                     </small>
                   </div>
 
@@ -597,6 +681,24 @@ export default function TransactionsPage({
                     </span>
 
                     <div className="transaction-actions">
+                      {transaction.status === 'PENDING' &&
+                        payingId !== transaction.id && (
+                          <button
+                            type="button"
+                            className="tx-action-btn pay"
+                            onClick={() => {
+                              setPayingId(transaction.id)
+                              setInlinePayDate(getTodayInputDate())
+                              setConfirmDeleteId(null)
+                            }}
+                            title="Definir data de pagamento e confirmar"
+                          >
+                            {transaction.type === 'INCOME'
+                              ? 'Receber'
+                              : 'Pagar'}
+                          </button>
+                        )}
+
                       {transaction.status !== 'CANCELLED' && (
                         <button
                           type="button"
@@ -642,6 +744,39 @@ export default function TransactionsPage({
                         </button>
                       )}
                     </div>
+
+                    {payingId === transaction.id && (
+                      <div className="inline-pay-box">
+                        <input
+                          type="date"
+                          value={inlinePayDate}
+                          onChange={(event) =>
+                            setInlinePayDate(event.target.value)
+                          }
+                          aria-label="Data de pagamento"
+                        />
+                        <button
+                          type="button"
+                          className="tx-action-btn pay"
+                          onClick={() =>
+                            void handleConfirmPayment(transaction.id)
+                          }
+                          disabled={confirmingPayId === transaction.id}
+                        >
+                          {confirmingPayId === transaction.id
+                            ? 'Salvando...'
+                            : 'Confirmar'}
+                        </button>
+                        <button
+                          type="button"
+                          className="tx-action-btn"
+                          onClick={() => setPayingId(null)}
+                          disabled={confirmingPayId === transaction.id}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

@@ -38,6 +38,7 @@ export async function createTransaction(
     accountId: string;
     categoryId?: string | null;
     dueDate?: Date | null;
+    paidAt?: Date | null;
   }
 ) {
   return prisma.$transaction(async (tx) => {
@@ -67,6 +68,9 @@ export async function createTransaction(
       }
     }
 
+    const effectivePaidAt =
+      data.status === "PAID" ? data.paidAt ?? new Date() : null;
+
     const transaction = await tx.transaction.create({
       data: {
         description: data.description,
@@ -74,19 +78,20 @@ export async function createTransaction(
         type: data.type,
         status: data.status,
         dueDate: data.dueDate,
-        paidAt: data.status === "PAID" ? new Date() : null,
+        paidAt: effectivePaidAt,
         userId,
         accountId: data.accountId,
         categoryId: data.categoryId
       }
     });
 
-    if (data.status === "PAID") {
+    if (data.status === "PAID" && effectivePaidAt) {
       await tx.ledgerEntry.create({
         data: {
           type: data.type === "INCOME" ? "CREDIT" : "DEBIT",
           amount: data.amount.toFixed(2),
           description: data.description,
+          occurredAt: effectivePaidAt,
           userId,
           accountId: data.accountId,
           transactionId: transaction.id
@@ -126,6 +131,7 @@ export async function updateTransaction(
     accountId?: string;
     categoryId?: string | null;
     dueDate?: Date | null;
+    paidAt?: Date | null;
   }
 ) {
   return prisma.$transaction(async (tx) => {
@@ -202,7 +208,9 @@ export async function updateTransaction(
 
     const nextPaidAt =
       nextStatus === "PAID"
-        ? existing.paidAt ?? new Date()
+        ? data.paidAt !== undefined
+          ? data.paidAt ?? new Date()
+          : existing.paidAt ?? new Date()
         : null;
 
     const updated = await tx.transaction.update({
@@ -235,12 +243,13 @@ export async function updateTransaction(
       }
     });
 
-    if (nextStatus === "PAID") {
+    if (nextStatus === "PAID" && nextPaidAt) {
       await tx.ledgerEntry.create({
         data: {
           type: nextType === "INCOME" ? "CREDIT" : "DEBIT",
           amount: (data.amount ?? Number(existing.amount)).toFixed(2),
           description: data.description ?? existing.description,
+          occurredAt: nextPaidAt,
           userId,
           accountId: data.accountId ?? existing.accountId,
           transactionId: existing.id
@@ -285,7 +294,8 @@ export async function updateTransaction(
 // Marcar movimentação como paga
 export async function payTransaction(
   userId: string,
-  transactionId: string
+  transactionId: string,
+  paidAt?: Date | null
 ) {
   return prisma.$transaction(async (tx) => {
     const transaction = await tx.transaction.findFirst({
@@ -319,11 +329,14 @@ export async function payTransaction(
       throw new Error("Conta não encontrada ou inativa.");
     }
 
+    const effectivePaidAt = paidAt ?? new Date();
+
     await tx.ledgerEntry.create({
       data: {
         type: transaction.type === "INCOME" ? "CREDIT" : "DEBIT",
         amount: transaction.amount,
         description: transaction.description,
+        occurredAt: effectivePaidAt,
         userId,
         accountId: transaction.accountId,
         transactionId: transaction.id
@@ -336,7 +349,7 @@ export async function payTransaction(
       },
       data: {
         status: "PAID",
-        paidAt: new Date()
+        paidAt: effectivePaidAt
       }
     });
 
