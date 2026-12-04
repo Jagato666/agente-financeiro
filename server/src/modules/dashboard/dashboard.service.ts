@@ -112,6 +112,18 @@ export async function getDashboardSummary(
     }
   }
 
+  const monthlyResult = monthlyIncome.minus(monthlyExpense);
+  const monthlyResultStatus: "SURPLUS" | "DEFICIT" | "NEUTRAL" =
+    monthlyResult.greaterThan(0)
+      ? "SURPLUS"
+      : monthlyResult.lessThan(0)
+        ? "DEFICIT"
+        : "NEUTRAL";
+
+  const savingsRate = monthlyIncome.greaterThan(0)
+    ? Number(monthlyResult.dividedBy(monthlyIncome).times(100).toFixed(1))
+    : null;
+
   return {
     availableBalance: availableBalance.toFixed(2),
     activeAccountsCount: activeAccounts.length,
@@ -121,6 +133,9 @@ export async function getDashboardSummary(
     monthlyExpense: monthlyExpense.toFixed(2),
     monthlyExpenseCount,
     pendingMonthlyExpense: pendingMonthlyExpense.toFixed(2),
+    monthlyResult: monthlyResult.toFixed(2),
+    monthlyResultStatus,
+    savingsRate,
     accounts: activeAccounts
   };
 }

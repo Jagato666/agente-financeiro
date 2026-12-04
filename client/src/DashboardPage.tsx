@@ -19,6 +19,9 @@ type DashboardPayload = {
   monthlyExpense: string
   monthlyExpenseCount: number
   pendingMonthlyExpense: string
+  monthlyResult: string
+  monthlyResultStatus: 'SURPLUS' | 'DEFICIT' | 'NEUTRAL'
+  savingsRate: number | null
   accounts: DashboardAccount[]
 }
 
@@ -156,6 +159,40 @@ export default function DashboardPage({
           ? '1 despesa paga no mês'
           : `${monthlyExpenseCount} despesas pagas no mês`
 
+  const monthlyResultNumber = Number(data?.monthlyResult ?? 0)
+  const monthlyResultStatus = data?.monthlyResultStatus ?? 'NEUTRAL'
+  const savingsRate = data?.savingsRate ?? null
+
+  const monthlyResultDisplay = loading
+    ? 'Carregando...'
+    : error
+      ? '—'
+      : `${monthlyResultNumber > 0 ? '+' : ''}${formatCurrency(monthlyResultNumber)}`
+
+  const monthlyResultDescription = loading
+    ? 'Calculando resultado mensal...'
+    : monthlyResultStatus === 'SURPLUS'
+      ? savingsRate !== null
+        ? `Superávit no mês (${savingsRate}% poupado)`
+        : 'Superávit financeiro no mês'
+      : monthlyResultStatus === 'DEFICIT'
+        ? 'Déficit no mês (despesas superaram receitas)'
+        : 'Equilíbrio entre receitas e despesas'
+
+  const monthlyResultIconClass =
+    monthlyResultStatus === 'SURPLUS'
+      ? 'green'
+      : monthlyResultStatus === 'DEFICIT'
+        ? 'red'
+        : 'blue'
+
+  const monthlyResultIcon =
+    monthlyResultStatus === 'SURPLUS'
+      ? '▲'
+      : monthlyResultStatus === 'DEFICIT'
+        ? '▼'
+        : '='
+
   return (
     <section className="dashboard">
       <div className="welcome-section">
@@ -222,12 +259,26 @@ export default function DashboardPage({
 
         <article className="summary-card">
           <div className="card-heading">
-            <span>Resultado mensal</span>
-            <span className="card-icon blue">◇</span>
+            <span>Resultado financeiro mensal</span>
+            <span className={`card-icon ${monthlyResultIconClass}`}>
+              {monthlyResultIcon}
+            </span>
           </div>
 
-          <strong className="summary-value">—</strong>
-          <span className="card-description">Balanço do mês atual</span>
+          <strong
+            className={`summary-value ${
+              !loading && !error
+                ? monthlyResultStatus === 'SURPLUS'
+                  ? 'positive'
+                  : monthlyResultStatus === 'DEFICIT'
+                    ? 'negative'
+                    : ''
+                : ''
+            }`}
+          >
+            {monthlyResultDisplay}
+          </strong>
+          <span className="card-description">{monthlyResultDescription}</span>
         </article>
       </section>
 
