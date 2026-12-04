@@ -10,7 +10,7 @@ export async function getDashboardSummary(
   const startOfCurrentMonth = new Date(currentYear, currentMonth, 1, 0, 0, 0, 0);
   const startOfNextMonth = new Date(currentYear, currentMonth + 1, 1, 0, 0, 0, 0);
 
-  const [accounts, monthlyIncomes] = await Promise.all([
+  const [accounts, transactions] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
       include: {
@@ -28,13 +28,13 @@ export async function getDashboardSummary(
     prisma.transaction.findMany({
       where: {
         userId,
-        type: "INCOME",
         status: {
           in: ["PAID", "PENDING"]
         }
       },
       select: {
         amount: true,
+        type: true,
         status: true,
         paidAt: true,
         dueDate: true,
@@ -76,15 +76,24 @@ export async function getDashboardSummary(
   let monthlyIncomeCount = 0;
   let pendingMonthlyIncome = new Prisma.Decimal(0);
 
-  for (const tx of monthlyIncomes) {
+  let monthlyExpense = new Prisma.Decimal(0);
+  let monthlyExpenseCount = 0;
+  let pendingMonthlyExpense = new Prisma.Decimal(0);
+
+  for (const tx of transactions) {
     if (tx.status === "PAID") {
       const effectiveDate = tx.paidAt ?? tx.createdAt;
       if (
         effectiveDate >= startOfCurrentMonth &&
         effectiveDate < startOfNextMonth
       ) {
-        monthlyIncome = monthlyIncome.plus(tx.amount);
-        monthlyIncomeCount += 1;
+        if (tx.type === "INCOME") {
+          monthlyIncome = monthlyIncome.plus(tx.amount);
+          monthlyIncomeCount += 1;
+        } else if (tx.type === "EXPENSE") {
+          monthlyExpense = monthlyExpense.plus(tx.amount);
+          monthlyExpenseCount += 1;
+        }
       }
     } else if (tx.status === "PENDING") {
       const isCurrentMonthDue = tx.dueDate
@@ -94,7 +103,11 @@ export async function getDashboardSummary(
           tx.createdAt < startOfNextMonth;
 
       if (isCurrentMonthDue) {
-        pendingMonthlyIncome = pendingMonthlyIncome.plus(tx.amount);
+        if (tx.type === "INCOME") {
+          pendingMonthlyIncome = pendingMonthlyIncome.plus(tx.amount);
+        } else if (tx.type === "EXPENSE") {
+          pendingMonthlyExpense = pendingMonthlyExpense.plus(tx.amount);
+        }
       }
     }
   }
@@ -105,6 +118,9 @@ export async function getDashboardSummary(
     monthlyIncome: monthlyIncome.toFixed(2),
     monthlyIncomeCount,
     pendingMonthlyIncome: pendingMonthlyIncome.toFixed(2),
+    monthlyExpense: monthlyExpense.toFixed(2),
+    monthlyExpenseCount,
+    pendingMonthlyExpense: pendingMonthlyExpense.toFixed(2),
     accounts: activeAccounts
   };
 }

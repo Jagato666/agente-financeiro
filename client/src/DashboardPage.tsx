@@ -16,6 +16,9 @@ type DashboardPayload = {
   monthlyIncome: string
   monthlyIncomeCount: number
   pendingMonthlyIncome: string
+  monthlyExpense: string
+  monthlyExpenseCount: number
+  pendingMonthlyExpense: string
   accounts: DashboardAccount[]
 }
 
@@ -133,6 +136,26 @@ export default function DashboardPage({
           ? '1 recebimento confirmado no mês'
           : `${monthlyIncomeCount} recebimentos confirmados no mês`
 
+  const monthlyExpenseNumber = Number(data?.monthlyExpense ?? 0)
+  const pendingExpenseNumber = Number(data?.pendingMonthlyExpense ?? 0)
+  const monthlyExpenseCount = data?.monthlyExpenseCount ?? 0
+
+  const monthlyExpenseDisplay = loading
+    ? 'Carregando...'
+    : error
+      ? '—'
+      : formatCurrency(monthlyExpenseNumber)
+
+  const monthlyExpenseDescription = loading
+    ? 'Calculando despesas do mês...'
+    : pendingExpenseNumber > 0
+      ? `A pagar no mês: ${formatCurrency(pendingExpenseNumber)}`
+      : monthlyExpenseCount === 0
+        ? 'Nenhuma despesa paga neste mês'
+        : monthlyExpenseCount === 1
+          ? '1 despesa paga no mês'
+          : `${monthlyExpenseCount} despesas pagas no mês`
+
   return (
     <section className="dashboard">
       <div className="welcome-section">
@@ -183,12 +206,18 @@ export default function DashboardPage({
 
         <article className="summary-card">
           <div className="card-heading">
-            <span>Despesas do mês</span>
+            <span>Total de despesas do mês</span>
             <span className="card-icon red">↘</span>
           </div>
 
-          <strong className="summary-value">—</strong>
-          <span className="card-description">Total gasto no mês</span>
+          <strong
+            className={`summary-value ${
+              !loading && !error && monthlyExpenseNumber > 0 ? 'negative' : ''
+            }`}
+          >
+            {monthlyExpenseDisplay}
+          </strong>
+          <span className="card-description">{monthlyExpenseDescription}</span>
         </article>
 
         <article className="summary-card">
