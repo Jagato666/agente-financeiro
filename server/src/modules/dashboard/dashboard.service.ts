@@ -64,10 +64,10 @@ export async function getDashboardSummary(
     }),
     prisma.transaction.findMany({
       where: {
-        userId,
-        status: {
-          in: ["PAID", "PENDING"]
-        }
+        userId
+      },
+      orderBy: {
+        createdAt: "desc"
       },
       select: {
         id: true,
@@ -360,6 +360,19 @@ export async function getDashboardSummary(
     })
     .slice(0, 6);
 
+  const recentTransactions = transactions.slice(0, 6).map((tx) => ({
+    id: tx.id,
+    description: tx.description,
+    amount: new Prisma.Decimal(tx.amount).toFixed(2),
+    type: tx.type,
+    status: tx.status,
+    dueDate: tx.dueDate ? tx.dueDate.toISOString() : null,
+    paidAt: tx.paidAt ? tx.paidAt.toISOString() : null,
+    createdAt: tx.createdAt.toISOString(),
+    account: tx.account,
+    category: tx.category
+  }));
+
   return {
     availableBalance: availableBalance.toFixed(2),
     activeAccountsCount: activeAccounts.length,
@@ -378,6 +391,7 @@ export async function getDashboardSummary(
     upcomingBills,
     upcomingBillsCount: pendingExpenseTransactions.length,
     upcomingBillsTotalAmount: upcomingBillsTotalAmount.toFixed(2),
+    recentTransactions,
     accounts: activeAccounts
   };
 }

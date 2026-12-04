@@ -61,6 +61,26 @@ type UpcomingBillItem = {
   } | null
 }
 
+type RecentTransactionItem = {
+  id: string
+  description: string
+  amount: string
+  type: 'INCOME' | 'EXPENSE'
+  status: 'PENDING' | 'PAID' | 'CANCELLED'
+  dueDate: string | null
+  paidAt: string | null
+  createdAt: string
+  account: {
+    id: string
+    name: string
+  }
+  category: {
+    id: string
+    name: string
+    color: string | null
+  } | null
+}
+
 type DashboardPayload = {
   availableBalance: string
   activeAccountsCount: number
@@ -79,6 +99,7 @@ type DashboardPayload = {
   upcomingBills: UpcomingBillItem[]
   upcomingBillsCount: number
   upcomingBillsTotalAmount: string
+  recentTransactions: RecentTransactionItem[]
   accounts: DashboardAccount[]
 }
 
@@ -112,6 +133,10 @@ function formatDateUtc(value: string | null) {
   return new Date(value).toLocaleDateString('pt-BR', {
     timeZone: 'UTC',
   })
+}
+
+function formatLocalDate(value: string) {
+  return new Date(value).toLocaleDateString('pt-BR')
 }
 
 function getDueBadgeInfo(bill: UpcomingBillItem): {
@@ -364,6 +389,7 @@ export default function DashboardPage({
   const upcomingBills = data?.upcomingBills ?? []
   const upcomingBillsCount = data?.upcomingBillsCount ?? 0
   const upcomingBillsTotal = Number(data?.upcomingBillsTotalAmount ?? 0)
+  const recentTransactions = data?.recentTransactions ?? []
   const donutRadius = 54
   const donutCircumference = 2 * Math.PI * donutRadius
   const donutSegments = expensesByCategory.reduce<{
@@ -761,7 +787,7 @@ export default function DashboardPage({
           <div className="panel-header">
             <div>
               <h2>Últimas movimentações</h2>
-              <p>Suas últimas receitas e despesas</p>
+              <p>Suas últimas receitas e despesas registradas</p>
             </div>
 
             <a
@@ -775,13 +801,73 @@ export default function DashboardPage({
             </a>
           </div>
 
-          <div className="empty-state">
-            <div className="empty-icon">⇄</div>
-            <strong>Nenhuma movimentação por enquanto</strong>
-            <span>
-              Quando você registrar movimentações, elas aparecerão aqui.
-            </span>
-          </div>
+          {loading ? (
+            <div className="simple-empty">Carregando movimentações...</div>
+          ) : recentTransactions.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-icon">⇄</div>
+              <strong>Nenhuma movimentação por enquanto</strong>
+              <span>
+                Quando você registrar movimentações, elas aparecerão aqui.
+              </span>
+            </div>
+          ) : (
+            <div className="recent-transactions-list">
+              {recentTransactions.map((tx) => {
+                const statusLabel =
+                  tx.status === 'PAID'
+                    ? tx.type === 'INCOME'
+                      ? 'Recebida'
+                      : 'Paga'
+                    : tx.status === 'PENDING'
+                      ? 'Pendente'
+                      : 'Cancelada'
+
+                return (
+                  <div className="recent-transaction-item" key={tx.id}>
+                    <div
+                      className={`recent-tx-icon ${
+                        tx.type === 'INCOME' ? 'income' : 'expense'
+                      }`}
+                    >
+                      {tx.type === 'INCOME' ? '↗' : '↘'}
+                    </div>
+
+                    <div className="recent-tx-info">
+                      <strong>{tx.description}</strong>
+                      <span>
+                        {tx.account.name} ·{' '}
+                        {tx.category?.name || 'Sem categoria'}
+                      </span>
+                      <small>
+                        {tx.paidAt
+                          ? `Efetivada em ${formatLocalDate(tx.paidAt)}`
+                          : tx.dueDate
+                            ? `Vencimento: ${formatDateUtc(tx.dueDate)}`
+                            : `Criada em ${formatLocalDate(tx.createdAt)}`}
+                      </small>
+                    </div>
+
+                    <div className="recent-tx-right">
+                      <strong
+                        className={
+                          tx.type === 'INCOME' ? 'income-text' : 'expense-text'
+                        }
+                      >
+                        {tx.type === 'INCOME' ? '+' : '−'}
+                        {formatCurrency(Number(tx.amount))}
+                      </strong>
+                      <span
+                        className={`recent-tx-status ${tx.status.toLowerCase()}`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </article>
 
         <article className="panel upcoming-bills-panel">

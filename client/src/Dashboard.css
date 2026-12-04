@@ -553,3 +553,53 @@
   color: #f0f0f5;
   white-space: nowrap;
 }
+
+.recent-tx-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.recent-tx-icon.income {
+  background: #17352b;
+  color: #55d6a0;
+}
+
+.recent-tx-icon.expense {
+  background: #3d242b;
+  color: #f0808b;
+}
+
+.recent-tx-info small {
+  font-size: 10px;
+  color: #777989;
+}
+
+.recent-tx-status {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.recent-tx-status.paid {
+  background: #17352b;
+  color: #55d6a0;
+}
+
+.recent-tx-status.pending {
+  background: #3b311d;
+  color: #ecc66c;
+}
+
+.recent-tx-status.cancelled {
+  background: #3d242b;
+  color: #f0808b;
+}
