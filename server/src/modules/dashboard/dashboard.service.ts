@@ -120,9 +120,43 @@ export async function getDashboardSummary(
   let previousMonthIncome = new Prisma.Decimal(0);
   let previousMonthExpense = new Prisma.Decimal(0);
 
+  const monthlyBuckets = Array.from({ length: 6 }, (_, index) => {
+    const offset = index - 5;
+    const start = new Date(currentYear, currentMonth + offset, 1, 0, 0, 0, 0);
+    const end = new Date(currentYear, currentMonth + offset + 1, 1, 0, 0, 0, 0);
+
+    return {
+      month: start.getMonth() + 1,
+      year: start.getFullYear(),
+      label: MONTH_SHORT_NAMES[start.getMonth()],
+      fullLabel: formatMonthLabel(start),
+      start,
+      end,
+      income: new Prisma.Decimal(0),
+      expense: new Prisma.Decimal(0)
+    };
+  });
+
+  const sixMonthsStart = monthlyBuckets[0].start;
+
   for (const tx of transactions) {
     if (tx.status === "PAID") {
       const effectiveDate = tx.paidAt ?? tx.createdAt;
+
+      if (effectiveDate >= sixMonthsStart && effectiveDate < startOfNextMonth) {
+        const bucket = monthlyBuckets.find(
+          (item) => effectiveDate >= item.start && effectiveDate < item.end
+        );
+
+        if (bucket) {
+          if (tx.type === "INCOME") {
+            bucket.income = bucket.income.plus(tx.amount);
+          } else if (tx.type === "EXPENSE") {
+            bucket.expense = bucket.expense.plus(tx.amount);
+          }
+        }
+      }
+
       if (
         effectiveDate >= startOfCurrentMonth &&
         effectiveDate < startOfNextMonth
@@ -198,6 +232,16 @@ export async function getDashboardSummary(
     )
   };
 
+  const incomeVsExpenseChart = monthlyBuckets.map((bucket) => ({
+    month: bucket.month,
+    year: bucket.year,
+    label: bucket.label,
+    fullLabel: bucket.fullLabel,
+    income: bucket.income.toFixed(2),
+    expense: bucket.expense.toFixed(2),
+    result: bucket.income.minus(bucket.expense).toFixed(2)
+  }));
+
   return {
     availableBalance: availableBalance.toFixed(2),
     activeAccountsCount: activeAccounts.length,
@@ -211,6 +255,7 @@ export async function getDashboardSummary(
     monthlyResultStatus,
     savingsRate,
     previousMonthComparison,
+    incomeVsExpenseChart,
     accounts: activeAccounts
   };
 }

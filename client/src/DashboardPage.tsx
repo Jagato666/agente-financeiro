@@ -24,6 +24,16 @@ type PreviousMonthComparison = {
   resultChangePercent: number | null
 }
 
+type IncomeVsExpensePoint = {
+  month: number
+  year: number
+  label: string
+  fullLabel: string
+  income: string
+  expense: string
+  result: string
+}
+
 type DashboardPayload = {
   availableBalance: string
   activeAccountsCount: number
@@ -37,6 +47,7 @@ type DashboardPayload = {
   monthlyResultStatus: 'SURPLUS' | 'DEFICIT' | 'NEUTRAL'
   savingsRate: number | null
   previousMonthComparison: PreviousMonthComparison
+  incomeVsExpenseChart: IncomeVsExpensePoint[]
   accounts: DashboardAccount[]
 }
 
@@ -109,6 +120,7 @@ export default function DashboardPage({
   const [data, setData] = useState<DashboardPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null)
 
   useEffect(() => {
     let active = true
@@ -265,6 +277,14 @@ export default function DashboardPage({
         Number(comparison.resultDiff),
       )
     : null
+
+  const chartSeries = data?.incomeVsExpenseChart ?? []
+  const maxChartValue = chartSeries.reduce((max, item) => {
+    return Math.max(max, Number(item.income), Number(item.expense))
+  }, 0)
+  const hasChartData = maxChartValue > 0
+  const activeBarPoint =
+    chartSeries[selectedBarIndex ?? chartSeries.length - 1] ?? null
 
   return (
     <section className="dashboard">
@@ -446,6 +466,108 @@ export default function DashboardPage({
           </div>
         )}
       </article>
+
+      <section className="charts-grid single-chart">
+        <article className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Receitas x Despesas</h2>
+              <p>Histórico comparativo dos últimos 6 meses</p>
+            </div>
+
+            <div className="chart-legend">
+              <span className="legend-item">
+                <span className="legend-dot income" />
+                Receitas
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot expense" />
+                Despesas
+              </span>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="simple-empty">Carregando gráfico...</div>
+          ) : !hasChartData ? (
+            <div className="empty-state">
+              <div className="empty-icon">▥</div>
+              <strong>Sem dados suficientes no período</strong>
+              <span>
+                Registre receitas ou despesas pagas para visualizar o gráfico
+                comparativo mensal.
+              </span>
+            </div>
+          ) : (
+            <div className="bar-chart-wrapper">
+              <div className="bar-chart-bars">
+                {chartSeries.map((point, index) => {
+                  const incomeVal = Number(point.income)
+                  const expenseVal = Number(point.expense)
+                  const incomeHeight =
+                    maxChartValue > 0
+                      ? Math.max((incomeVal / maxChartValue) * 100, incomeVal > 0 ? 4 : 2)
+                      : 2
+                  const expenseHeight =
+                    maxChartValue > 0
+                      ? Math.max((expenseVal / maxChartValue) * 100, expenseVal > 0 ? 4 : 2)
+                      : 2
+                  const isSelected =
+                    (selectedBarIndex ?? chartSeries.length - 1) === index
+
+                  return (
+                    <div
+                      key={`${point.year}-${point.month}`}
+                      className={`bar-chart-column ${isSelected ? 'selected' : ''}`}
+                      onMouseEnter={() => setSelectedBarIndex(index)}
+                      onClick={() => setSelectedBarIndex(index)}
+                      title={`${point.fullLabel} — Receitas: ${formatCurrency(incomeVal)} | Despesas: ${formatCurrency(expenseVal)}`}
+                    >
+                      <div className="bar-pair">
+                        <div
+                          className="bar income"
+                          style={{ height: `${incomeHeight}%` }}
+                        />
+                        <div
+                          className="bar expense"
+                          style={{ height: `${expenseHeight}%` }}
+                        />
+                      </div>
+                      <span className="bar-month-label">{point.label}</span>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {activeBarPoint && (
+                <div className="bar-chart-detail">
+                  <strong>{activeBarPoint.fullLabel}</strong>
+                  <div className="bar-chart-metrics">
+                    <span>
+                      Receitas:{' '}
+                      <strong className="income-text">
+                        {formatCurrency(Number(activeBarPoint.income))}
+                      </strong>
+                    </span>
+                    <span>
+                      Despesas:{' '}
+                      <strong className="expense-text">
+                        {formatCurrency(Number(activeBarPoint.expense))}
+                      </strong>
+                    </span>
+                    <span>
+                      Saldo:{' '}
+                      <strong>
+                        {formatSignedCurrency(Number(activeBarPoint.result))}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </article>
+      </section>
 
       <section className="content-grid">
         <article className="panel transactions-panel">

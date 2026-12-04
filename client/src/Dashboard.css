@@ -137,3 +137,152 @@
     grid-template-columns: 1fr;
   }
 }
+
+.charts-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.charts-grid.single-chart {
+  grid-template-columns: 1fr;
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #a0a2b1;
+  font-weight: 600;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.legend-dot.income {
+  background: #55d6a0;
+}
+
+.legend-dot.expense {
+  background: #f0808b;
+}
+
+.bar-chart-wrapper {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bar-chart-bars {
+  height: 185px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 14px 8px 0;
+  border-bottom: 1px solid #2b2c37;
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.04) 1px,
+    transparent 1px
+  );
+  background-size: 100% 46px;
+}
+
+.bar-chart-column {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  cursor: pointer;
+  padding: 4px 4px 8px;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.bar-chart-column:hover,
+.bar-chart-column.selected {
+  background: rgba(117, 105, 232, 0.09);
+}
+
+.bar-pair {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+}
+
+.bar {
+  width: 16px;
+  max-width: 35%;
+  min-height: 3px;
+  border-radius: 5px 5px 2px 2px;
+  transition: height 0.3s ease, opacity 0.2s;
+}
+
+.bar.income {
+  background: linear-gradient(180deg, #64e4ae 0%, #2fa977 100%);
+}
+
+.bar.expense {
+  background: linear-gradient(180deg, #f5919b 0%, #cf5764 100%);
+}
+
+.bar-month-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #9fa1b3;
+}
+
+.bar-chart-column.selected .bar-month-label {
+  color: #e8e9f0;
+}
+
+.bar-chart-detail {
+  background: #15161e;
+  border: 1px solid #2b2c37;
+  border-radius: 9px;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #a0a2b1;
+}
+
+.bar-chart-detail strong {
+  color: #f0f0f5;
+  font-size: 12px;
+}
+
+.bar-chart-metrics {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1020px) {
+  .charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
