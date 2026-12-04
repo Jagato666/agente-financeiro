@@ -42,6 +42,25 @@ type CategoryExpenseItem = {
   percentage: number
 }
 
+type UpcomingBillItem = {
+  id: string
+  description: string
+  amount: string
+  dueDate: string | null
+  createdAt: string
+  daysUntilDue: number | null
+  dueStatus: 'OVERDUE' | 'DUE_TODAY' | 'DUE_SOON' | 'UPCOMING' | 'NO_DUE_DATE'
+  account: {
+    id: string
+    name: string
+  }
+  category: {
+    id: string
+    name: string
+    color: string | null
+  } | null
+}
+
 type DashboardPayload = {
   availableBalance: string
   activeAccountsCount: number
@@ -57,6 +76,9 @@ type DashboardPayload = {
   previousMonthComparison: PreviousMonthComparison
   incomeVsExpenseChart: IncomeVsExpensePoint[]
   expensesByCategory: CategoryExpenseItem[]
+  upcomingBills: UpcomingBillItem[]
+  upcomingBillsCount: number
+  upcomingBillsTotalAmount: string
   accounts: DashboardAccount[]
 }
 
@@ -83,6 +105,49 @@ function formatCurrency(value: number) {
 function formatSignedCurrency(value: number) {
   if (value > 0) return `+${formatCurrency(value)}`
   return formatCurrency(value)
+}
+
+function formatDateUtc(value: string | null) {
+  if (!value) return 'Sem vencimento'
+  return new Date(value).toLocaleDateString('pt-BR', {
+    timeZone: 'UTC',
+  })
+}
+
+function getDueBadgeInfo(bill: UpcomingBillItem): {
+  label: string
+  tone: 'overdue' | 'today' | 'soon' | 'upcoming'
+  icon: string
+} {
+  if (bill.dueStatus === 'OVERDUE') {
+    const days = Math.abs(bill.daysUntilDue ?? 1)
+    return {
+      label: days === 1 ? 'Venceu ontem' : `Vencida há ${days} dias`,
+      tone: 'overdue',
+      icon: '!',
+    }
+  }
+  if (bill.dueStatus === 'DUE_TODAY') {
+    return { label: 'Vence hoje', tone: 'today', icon: '◷' }
+  }
+  if (bill.dueStatus === 'DUE_SOON') {
+    return {
+      label:
+        bill.daysUntilDue === 1
+          ? 'Vence amanhã'
+          : `Vence em ${bill.daysUntilDue} dias`,
+      tone: 'soon',
+      icon: '◷',
+    }
+  }
+  if (bill.dueDate) {
+    return {
+      label: formatDateUtc(bill.dueDate),
+      tone: 'upcoming',
+      icon: '◷',
+    }
+  }
+  return { label: 'Sem vencimento', tone: 'upcoming', icon: '◷' }
 }
 
 function formatVariationBadge(
@@ -296,6 +361,9 @@ export default function DashboardPage({
     chartSeries[selectedBarIndex ?? chartSeries.length - 1] ?? null
 
   const expensesByCategory = data?.expensesByCategory ?? []
+  const upcomingBills = data?.upcomingBills ?? []
+  const upcomingBillsCount = data?.upcomingBillsCount ?? 0
+  const upcomingBillsTotal = Number(data?.upcomingBillsTotalAmount ?? 0)
   const donutRadius = 54
   const donutCircumference = 2 * Math.PI * donutRadius
   const donutSegments = expensesByCategory.reduce<{
@@ -716,18 +784,22 @@ export default function DashboardPage({
           </div>
         </article>
 
-        <article className="panel accounts-panel">
+        <article className="panel upcoming-bills-panel">
           <div className="panel-header">
             <div>
-              <h2>Minhas contas</h2>
-              <p>Resumo das suas contas ativas</p>
+              <h2>Próximas contas a vencer</h2>
+              <p>
+                {upcomingBillsCount === 0
+                  ? 'Nenhuma despesa pendente'
+                  : `${upcomingBillsCount} ${upcomingBillsCount === 1 ? 'conta pendente' : 'contas pendentes'} (${formatCurrency(upcomingBillsTotal)})`}
+              </p>
             </div>
 
             <a
-              href="#contas"
+              href="#movimentacoes"
               onClick={(event) => {
                 event.preventDefault()
-                onNavigate('Contas')
+                onNavigate('Movimentações')
               }}
             >
               Ver todas
@@ -735,29 +807,92 @@ export default function DashboardPage({
           </div>
 
           {loading ? (
-            <div className="simple-empty">Carregando contas...</div>
-          ) : !data || data.accounts.length === 0 ? (
+            <div className="simple-empty">Carregando contas a vencer...</div>
+          ) : upcomingBills.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-icon">▣</div>
-              <strong>Nenhuma conta cadastrada</strong>
-              <span>Cadastre uma conta para acompanhar seus saldos.</span>
+              <div className="empty-icon">◷</div>
+              <strong>Tudo em dia!</strong>
+              <span>
+                Você não possui despesas pendentes ou contas próximas do
+                vencimento.
+              </span>
             </div>
           ) : (
-            <div className="dashboard-account-list">
-              {data.accounts.slice(0, 4).map((account) => (
-                <div className="dashboard-account-item" key={account.id}>
-                  <div>
-                    <strong>{account.name}</strong>
-                    <span>{accountTypeLabels[account.type]}</span>
-                  </div>
+            <div className="upcoming-bills-list">
+              {upcomingBills.map((bill) => {
+                const badge = getDueBadgeInfo(bill)
 
-                  <strong>{formatCurrency(Number(account.balance))}</strong>
-                </div>
-              ))}
+                return (
+                  <div className="upcoming-bill-item" key={bill.id}>
+                    <div className={`bill-icon ${badge.tone}`}>
+                      {badge.icon}
+                    </div>
+
+                    <div className="bill-info">
+                      <strong>{bill.description}</strong>
+                      <span>
+                        {bill.account.name} ·{' '}
+                        {bill.category?.name || 'Sem categoria'}
+                      </span>
+                    </div>
+
+                    <div className="bill-right">
+                      <strong className="expense-text">
+                        {formatCurrency(Number(bill.amount))}
+                      </strong>
+                      <span className={`due-badge ${badge.tone}`}>
+                        {badge.label}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
         </article>
       </section>
+
+      <article className="panel accounts-panel-full">
+        <div className="panel-header">
+          <div>
+            <h2>Minhas contas</h2>
+            <p>Resumo das suas contas ativas</p>
+          </div>
+
+          <a
+            href="#contas"
+            onClick={(event) => {
+              event.preventDefault()
+              onNavigate('Contas')
+            }}
+          >
+            Ver todas
+          </a>
+        </div>
+
+        {loading ? (
+          <div className="simple-empty">Carregando contas...</div>
+        ) : !data || data.accounts.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-icon">▣</div>
+            <strong>Nenhuma conta cadastrada</strong>
+            <span>Cadastre uma conta para acompanhar seus saldos.</span>
+          </div>
+        ) : (
+          <div className="dashboard-accounts-grid">
+            {data.accounts.map((account) => (
+              <div className="dashboard-account-card" key={account.id}>
+                <div>
+                  <strong>{account.name}</strong>
+                  <span>{accountTypeLabels[account.type]}</span>
+                </div>
+
+                <strong>{formatCurrency(Number(account.balance))}</strong>
+              </div>
+            ))}
+          </div>
+        )}
+      </article>
 
       <footer className="footer">
         Agente Financeiro · Controle suas finanças com inteligência.

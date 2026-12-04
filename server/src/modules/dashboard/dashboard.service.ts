@@ -70,12 +70,20 @@ export async function getDashboardSummary(
         }
       },
       select: {
+        id: true,
+        description: true,
         amount: true,
         type: true,
         status: true,
         paidAt: true,
         dueDate: true,
         createdAt: true,
+        account: {
+          select: {
+            id: true,
+            name: true
+          }
+        },
         category: {
           select: {
             id: true,
@@ -284,6 +292,74 @@ export async function getDashboardSummary(
         : 0
     }));
 
+  const todayUtcMidnight = Date.UTC(
+    currentYear,
+    currentMonth,
+    referenceDate.getDate()
+  );
+
+  const pendingExpenseTransactions = transactions.filter(
+    (tx) => tx.status === "PENDING" && tx.type === "EXPENSE"
+  );
+
+  let upcomingBillsTotalAmount = new Prisma.Decimal(0);
+  for (const bill of pendingExpenseTransactions) {
+    upcomingBillsTotalAmount = upcomingBillsTotalAmount.plus(bill.amount);
+  }
+
+  const upcomingBills = pendingExpenseTransactions
+    .map((tx) => {
+      let daysUntilDue: number | null = null;
+      let dueStatus:
+        | "OVERDUE"
+        | "DUE_TODAY"
+        | "DUE_SOON"
+        | "UPCOMING"
+        | "NO_DUE_DATE" = "NO_DUE_DATE";
+
+      if (tx.dueDate) {
+        const dueUtcMidnight = Date.UTC(
+          tx.dueDate.getUTCFullYear(),
+          tx.dueDate.getUTCMonth(),
+          tx.dueDate.getUTCDate()
+        );
+        daysUntilDue = Math.round(
+          (dueUtcMidnight - todayUtcMidnight) / 86_400_000
+        );
+
+        if (daysUntilDue < 0) {
+          dueStatus = "OVERDUE";
+        } else if (daysUntilDue === 0) {
+          dueStatus = "DUE_TODAY";
+        } else if (daysUntilDue <= 7) {
+          dueStatus = "DUE_SOON";
+        } else {
+          dueStatus = "UPCOMING";
+        }
+      }
+
+      return {
+        id: tx.id,
+        description: tx.description,
+        amount: new Prisma.Decimal(tx.amount).toFixed(2),
+        dueDate: tx.dueDate ? tx.dueDate.toISOString() : null,
+        createdAt: tx.createdAt.toISOString(),
+        daysUntilDue,
+        dueStatus,
+        account: tx.account,
+        category: tx.category
+      };
+    })
+    .sort((a, b) => {
+      if (a.daysUntilDue !== null && b.daysUntilDue !== null) {
+        return a.daysUntilDue - b.daysUntilDue;
+      }
+      if (a.daysUntilDue !== null) return -1;
+      if (b.daysUntilDue !== null) return 1;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    })
+    .slice(0, 6);
+
   return {
     availableBalance: availableBalance.toFixed(2),
     activeAccountsCount: activeAccounts.length,
@@ -299,6 +375,9 @@ export async function getDashboardSummary(
     previousMonthComparison,
     incomeVsExpenseChart,
     expensesByCategory,
+    upcomingBills,
+    upcomingBillsCount: pendingExpenseTransactions.length,
+    upcomingBillsTotalAmount: upcomingBillsTotalAmount.toFixed(2),
     accounts: activeAccounts
   };
 }

@@ -390,3 +390,166 @@
   font-size: 12px;
   color: #f0f0f5;
 }
+
+.upcoming-bills-list,
+.recent-transactions-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+}
+
+.upcoming-bill-item,
+.recent-transaction-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 2px;
+  border-bottom: 1px solid #292a35;
+}
+
+.upcoming-bill-item:last-child,
+.recent-transaction-item:last-child {
+  border-bottom: none;
+}
+
+.bill-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.bill-icon.overdue {
+  background: #40242c;
+  color: #f0808b;
+}
+
+.bill-icon.today,
+.bill-icon.soon {
+  background: #3b311d;
+  color: #ecc66c;
+}
+
+.bill-icon.upcoming {
+  background: #25283a;
+  color: #9ba5f5;
+}
+
+.bill-info,
+.recent-tx-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bill-info strong,
+.recent-tx-info strong {
+  font-size: 13px;
+  color: #e8e9f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bill-info span,
+.recent-tx-info span {
+  font-size: 11px;
+  color: #858797;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bill-right,
+.recent-tx-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.bill-right strong,
+.recent-tx-right strong {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.due-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.due-badge.overdue {
+  background: #40242c;
+  color: #f0808b;
+}
+
+.due-badge.today,
+.due-badge.soon {
+  background: #3b311d;
+  color: #ecc66c;
+}
+
+.due-badge.upcoming {
+  background: #242634;
+  color: #a5a8bc;
+}
+
+.accounts-panel-full {
+  margin-bottom: 18px;
+}
+
+.dashboard-accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.dashboard-account-card {
+  background: #15161e;
+  border: 1px solid #2b2c37;
+  border-radius: 10px;
+  padding: 14px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dashboard-account-card div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dashboard-account-card div strong {
+  font-size: 13px;
+  color: #e8e9f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-account-card div span {
+  font-size: 11px;
+  color: #858797;
+}
+
+.dashboard-account-card > strong {
+  font-size: 13px;
+  color: #f0f0f5;
+  white-space: nowrap;
+}
