@@ -13,6 +13,9 @@ type DashboardAccount = {
 type DashboardPayload = {
   availableBalance: string
   activeAccountsCount: number
+  monthlyIncome: string
+  monthlyIncomeCount: number
+  pendingMonthlyIncome: string
   accounts: DashboardAccount[]
 }
 
@@ -110,6 +113,26 @@ export default function DashboardPage({
         ? 'Disponível em 1 conta ativa'
         : `Disponível em ${activeAccountsCount} contas ativas`
 
+  const monthlyIncomeNumber = Number(data?.monthlyIncome ?? 0)
+  const pendingIncomeNumber = Number(data?.pendingMonthlyIncome ?? 0)
+  const monthlyIncomeCount = data?.monthlyIncomeCount ?? 0
+
+  const monthlyIncomeDisplay = loading
+    ? 'Carregando...'
+    : error
+      ? '—'
+      : formatCurrency(monthlyIncomeNumber)
+
+  const monthlyIncomeDescription = loading
+    ? 'Calculando receitas do mês...'
+    : pendingIncomeNumber > 0
+      ? `A receber no mês: ${formatCurrency(pendingIncomeNumber)}`
+      : monthlyIncomeCount === 0
+        ? 'Nenhum recebimento neste mês'
+        : monthlyIncomeCount === 1
+          ? '1 recebimento confirmado no mês'
+          : `${monthlyIncomeCount} recebimentos confirmados no mês`
+
   return (
     <section className="dashboard">
       <div className="welcome-section">
@@ -148,12 +171,14 @@ export default function DashboardPage({
 
         <article className="summary-card">
           <div className="card-heading">
-            <span>Receitas do mês</span>
+            <span>Total de receitas do mês</span>
             <span className="card-icon green">↗</span>
           </div>
 
-          <strong className="summary-value">—</strong>
-          <span className="card-description">Total recebido no mês</span>
+          <strong className="summary-value positive">
+            {monthlyIncomeDisplay}
+          </strong>
+          <span className="card-description">{monthlyIncomeDescription}</span>
         </article>
 
         <article className="summary-card">
