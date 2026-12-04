@@ -13,7 +13,8 @@ import {
   createTransaction,
   updateTransaction,
   payTransaction,
-  cancelTransaction
+  cancelTransaction,
+  deleteTransaction
 } from "./transactions.service.js";
 
 const router = Router();
@@ -187,6 +188,49 @@ router.post("/:id/cancel", async (req: AuthRequest, res) => {
     return res.status(500).json({
       success: false,
       message: "Erro ao cancelar movimentação."
+    });
+  }
+});
+
+// Excluir movimentação
+router.delete("/:id", async (req: AuthRequest, res) => {
+  try {
+    const transactionId = req.params.id;
+
+    if (typeof transactionId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "ID da movimentação inválido."
+      });
+    }
+
+    const deleted = await deleteTransaction(
+      req.userId!,
+      transactionId
+    );
+
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: "Movimentação não encontrada."
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Movimentação excluída com sucesso!"
+    });
+  } catch (error) {
+    if (error instanceof Error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Erro ao excluir movimentação."
     });
   }
 });

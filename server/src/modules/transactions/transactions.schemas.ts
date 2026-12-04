@@ -55,6 +55,10 @@ export const updateTransactionSchema = z.object({
     .max(999999999999.99, "O valor informado é muito alto.")
     .optional(),
 
+  type: z.enum(transactionTypes).optional(),
+
+  status: z.enum(transactionStatuses).optional(),
+
   accountId: z
     .string()
     .uuid("Conta inválida.")

@@ -55,6 +55,11 @@ function formatDate(value: string | null) {
   })
 }
 
+function toInputDate(value: string | null) {
+  if (!value) return ''
+  return value.slice(0, 10)
+}
+
 export default function TransactionsPage({
   onTransactionCreated,
 }: {
@@ -64,8 +69,13 @@ export default function TransactionsPage({
   const [categories, setCategories] = useState<Category[]>([])
   const [transactions, setTransactions] = useState<Transaction[]>([])
 
+  const [reloadKey, setReloadKey] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -81,70 +91,84 @@ export default function TransactionsPage({
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
 
-  async function loadData() {
-    try {
-      setLoading(true)
-      setError('')
-
-      const [accountsResponse, categoriesResponse, transactionsResponse] =
-        await Promise.all([
-          fetch('/api/accounts', { credentials: 'include' }),
-          fetch('/api/categories', { credentials: 'include' }),
-          fetch('/api/transactions', { credentials: 'include' }),
-        ])
-
-      const accountsData = (await accountsResponse.json()) as ApiResponse<{
-        accounts: Account[]
-      }>
-      const categoriesData = (await categoriesResponse.json()) as ApiResponse<{
-        categories: Category[]
-      }>
-      const transactionsData =
-        (await transactionsResponse.json()) as ApiResponse<{
-          transactions: Transaction[]
-        }>
-
-      if (!accountsResponse.ok || !accountsData.success) {
-        throw new Error(accountsData.message || 'Erro ao carregar contas.')
-      }
-
-      if (!categoriesResponse.ok || !categoriesData.success) {
-        throw new Error(categoriesData.message || 'Erro ao carregar categorias.')
-      }
-
-      if (!transactionsResponse.ok || !transactionsData.success) {
-        throw new Error(
-          transactionsData.message || 'Erro ao carregar movimentações.',
-        )
-      }
-
-      const activeAccounts = accountsData.accounts.filter(
-        (account) => account.isActive,
-      )
-
-      setAccounts(activeAccounts)
-      setCategories(categoriesData.categories)
-      setTransactions(transactionsData.transactions)
-
-      setAccountId((current) =>
-        activeAccounts.some((account) => account.id === current)
-          ? current
-          : activeAccounts[0]?.id || '',
-      )
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível carregar os dados.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }
-
   useEffect(() => {
-    void loadData()
-  }, [])
+    let active = true
+
+    async function fetchAll() {
+      try {
+        setLoading(true)
+
+        const [accountsResponse, categoriesResponse, transactionsResponse] =
+          await Promise.all([
+            fetch('/api/accounts', { credentials: 'include' }),
+            fetch('/api/categories', { credentials: 'include' }),
+            fetch('/api/transactions', { credentials: 'include' }),
+          ])
+
+        const accountsData = (await accountsResponse.json()) as ApiResponse<{
+          accounts: Account[]
+        }>
+        const categoriesData =
+          (await categoriesResponse.json()) as ApiResponse<{
+            categories: Category[]
+          }>
+        const transactionsData =
+          (await transactionsResponse.json()) as ApiResponse<{
+            transactions: Transaction[]
+          }>
+
+        if (!accountsResponse.ok || !accountsData.success) {
+          throw new Error(accountsData.message || 'Erro ao carregar contas.')
+        }
+
+        if (!categoriesResponse.ok || !categoriesData.success) {
+          throw new Error(
+            categoriesData.message || 'Erro ao carregar categorias.',
+          )
+        }
+
+        if (!transactionsResponse.ok || !transactionsData.success) {
+          throw new Error(
+            transactionsData.message || 'Erro ao carregar movimentações.',
+          )
+        }
+
+        if (!active) return
+
+        const activeAccounts = accountsData.accounts.filter(
+          (account) => account.isActive,
+        )
+
+        setAccounts(activeAccounts)
+        setCategories(categoriesData.categories)
+        setTransactions(transactionsData.transactions)
+
+        setAccountId((current) =>
+          activeAccounts.some((account) => account.id === current)
+            ? current
+            : activeAccounts[0]?.id || '',
+        )
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível carregar os dados.',
+          )
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void fetchAll()
+
+    return () => {
+      active = false
+    }
+  }, [reloadKey])
 
   const availableCategories = categories.filter(
     (category) => category.type === type && category.isActive !== false,
@@ -170,7 +194,36 @@ export default function TransactionsPage({
     })
   }, [transactions, search, typeFilter, statusFilter])
 
-  async function handleCreateTransaction(event: FormEvent<HTMLFormElement>) {
+  function resetForm() {
+    setEditingId(null)
+    setDescription('')
+    setAmount('')
+    setType('EXPENSE')
+    setStatus('PENDING')
+    setCategoryId('')
+    setDueDate('')
+    setAccountId((current) =>
+      accounts.some((acc) => acc.id === current)
+        ? current
+        : accounts[0]?.id || '',
+    )
+  }
+
+  function handleStartEdit(transaction: Transaction) {
+    setEditingId(transaction.id)
+    setDescription(transaction.description)
+    setAmount(Number(transaction.amount).toFixed(2))
+    setType(transaction.type)
+    setStatus(transaction.status === 'PAID' ? 'PAID' : 'PENDING')
+    setAccountId(transaction.account.id)
+    setCategoryId(transaction.category?.id || '')
+    setDueDate(toInputDate(transaction.dueDate))
+    setError('')
+    setSuccess('')
+    setConfirmDeleteId(null)
+  }
+
+  async function handleSubmitTransaction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     setSaving(true)
@@ -178,8 +231,13 @@ export default function TransactionsPage({
     setSuccess('')
 
     try {
-      const response = await fetch('/api/transactions', {
-        method: 'POST',
+      const endpoint = editingId
+        ? `/api/transactions/${editingId}`
+        : '/api/transactions'
+      const method = editingId ? 'PATCH' : 'POST'
+
+      const response = await fetch(endpoint, {
+        method,
         headers: {
           'Content-Type': 'application/json',
         },
@@ -201,29 +259,69 @@ export default function TransactionsPage({
 
       if (!response.ok || !data.success) {
         throw new Error(
-          data.message || 'Não foi possível cadastrar a movimentação.',
+          data.message ||
+            (editingId
+              ? 'Não foi possível atualizar a movimentação.'
+              : 'Não foi possível cadastrar a movimentação.'),
         )
       }
 
-      setDescription('')
-      setAmount('')
-      setType('EXPENSE')
-      setStatus('PENDING')
-      setCategoryId('')
-      setDueDate('')
+      resetForm()
+      setSuccess(
+        data.message ||
+          (editingId
+            ? 'Movimentação atualizada com sucesso!'
+            : 'Movimentação cadastrada com sucesso!'),
+      )
 
-      setSuccess(data.message || 'Movimentação cadastrada com sucesso!')
-
-      await loadData()
+      setReloadKey((current) => current + 1)
       onTransactionCreated()
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Erro ao cadastrar movimentação.',
+          : 'Erro ao salvar movimentação.',
       )
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleDeleteTransaction(transactionId: string) {
+    setDeletingId(transactionId)
+    setError('')
+    setSuccess('')
+
+    try {
+      const response = await fetch(`/api/transactions/${transactionId}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      const data = (await response.json()) as ApiResponse<object>
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Não foi possível excluir a movimentação.',
+        )
+      }
+
+      if (editingId === transactionId) {
+        resetForm()
+      }
+
+      setConfirmDeleteId(null)
+      setSuccess(data.message || 'Movimentação excluída com sucesso!')
+      setReloadKey((current) => current + 1)
+      onTransactionCreated()
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao excluir movimentação.',
+      )
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -234,7 +332,7 @@ export default function TransactionsPage({
           <p className="greeting">CONTROLE FINANCEIRO</p>
           <h1>Movimentações</h1>
           <p className="welcome-description">
-            Registre e acompanhe suas receitas e despesas.
+            Registre, edite e acompanhe suas receitas e despesas.
           </p>
         </div>
       </div>
@@ -243,10 +341,14 @@ export default function TransactionsPage({
         <article className="panel transaction-form-panel">
           <div className="panel-header">
             <div>
-              <h2>Nova movimentação</h2>
-              <p>Preencha os dados abaixo</p>
+              <h2>{editingId ? 'Editar movimentação' : 'Nova movimentação'}</h2>
+              <p>
+                {editingId
+                  ? 'Altere os campos desejados e salve'
+                  : 'Preencha os dados abaixo'}
+              </p>
             </div>
-            <span className="card-icon purple">+</span>
+            <span className="card-icon purple">{editingId ? '✎' : '+'}</span>
           </div>
 
           {accounts.length === 0 && !loading ? (
@@ -255,7 +357,10 @@ export default function TransactionsPage({
               movimentações. Acesse a tela Contas para começar.
             </div>
           ) : (
-            <form className="transaction-form" onSubmit={handleCreateTransaction}>
+            <form
+              className="transaction-form"
+              onSubmit={handleSubmitTransaction}
+            >
               <label>
                 Descrição
                 <input
@@ -356,13 +461,33 @@ export default function TransactionsPage({
               {error && <div className="auth-error">{error}</div>}
               {success && <div className="account-success">{success}</div>}
 
-              <button
-                type="submit"
-                className="account-submit"
-                disabled={saving || !accountId}
-              >
-                {saving ? 'Salvando...' : 'Cadastrar movimentação'}
-              </button>
+              <div className="transaction-form-actions">
+                <button
+                  type="submit"
+                  className="account-submit"
+                  disabled={saving || !accountId}
+                >
+                  {saving
+                    ? 'Salvando...'
+                    : editingId
+                      ? 'Salvar alterações'
+                      : 'Cadastrar movimentação'}
+                </button>
+
+                {editingId && (
+                  <button
+                    type="button"
+                    className="transaction-cancel-edit"
+                    onClick={() => {
+                      resetForm()
+                      setError('')
+                    }}
+                    disabled={saving}
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
             </form>
           )}
         </article>
@@ -423,7 +548,12 @@ export default function TransactionsPage({
           ) : (
             <div className="transaction-list">
               {filteredTransactions.map((transaction) => (
-                <div className="transaction-item" key={transaction.id}>
+                <div
+                  className={`transaction-item ${
+                    editingId === transaction.id ? 'editing' : ''
+                  }`}
+                  key={transaction.id}
+                >
                   <div
                     className={`transaction-type-icon ${
                       transaction.type === 'INCOME' ? 'income' : 'expense'
@@ -448,19 +578,70 @@ export default function TransactionsPage({
                   <div className="transaction-item-value">
                     <strong
                       className={
-                        transaction.type === 'INCOME' ? 'income-text' : 'expense-text'
+                        transaction.type === 'INCOME'
+                          ? 'income-text'
+                          : 'expense-text'
                       }
                     >
                       {transaction.type === 'INCOME' ? '+' : '−'}
                       {currency(Number(transaction.amount))}
                     </strong>
-                    <span className={`transaction-status ${transaction.status.toLowerCase()}`}>
+                    <span
+                      className={`transaction-status ${transaction.status.toLowerCase()}`}
+                    >
                       {transaction.status === 'PAID'
                         ? 'Paga / Recebida'
                         : transaction.status === 'PENDING'
                           ? 'Pendente'
                           : 'Cancelada'}
                     </span>
+
+                    <div className="transaction-actions">
+                      {transaction.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          className="tx-action-btn"
+                          onClick={() => handleStartEdit(transaction)}
+                          title="Editar movimentação"
+                        >
+                          Editar
+                        </button>
+                      )}
+
+                      {confirmDeleteId === transaction.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="tx-action-btn confirm-delete"
+                            onClick={() =>
+                              void handleDeleteTransaction(transaction.id)
+                            }
+                            disabled={deletingId === transaction.id}
+                          >
+                            {deletingId === transaction.id
+                              ? 'Excluindo...'
+                              : 'Confirmar'}
+                          </button>
+                          <button
+                            type="button"
+                            className="tx-action-btn"
+                            onClick={() => setConfirmDeleteId(null)}
+                            disabled={deletingId === transaction.id}
+                          >
+                            Não
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="tx-action-btn delete"
+                          onClick={() => setConfirmDeleteId(transaction.id)}
+                          title="Excluir movimentação"
+                        >
+                          Excluir
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

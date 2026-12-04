@@ -121,6 +121,8 @@ export async function updateTransaction(
   data: {
     description?: string;
     amount?: number;
+    type?: "INCOME" | "EXPENSE";
+    status?: "PENDING" | "PAID";
     accountId?: string;
     categoryId?: string | null;
     dueDate?: Date | null;
@@ -164,17 +166,22 @@ export async function updateTransaction(
       }
     }
 
-    if (data.categoryId) {
+    const nextType = data.type ?? existing.type;
+    const nextStatus = data.status ?? existing.status;
+    const nextCategoryId =
+      data.categoryId !== undefined ? data.categoryId : existing.categoryId;
+
+    if (nextCategoryId) {
       const category = await tx.category.findFirst({
         where: {
-          id: data.categoryId,
+          id: nextCategoryId,
           userId,
-          type: existing.type
+          type: nextType
         }
       });
 
       if (!category) {
-        throw new Error("Categoria inválida.");
+        throw new Error("Categoria inválida para o tipo selecionado.");
       }
     }
 
@@ -193,6 +200,11 @@ export async function updateTransaction(
       });
     }
 
+    const nextPaidAt =
+      nextStatus === "PAID"
+        ? existing.paidAt ?? new Date()
+        : null;
+
     const updated = await tx.transaction.update({
       where: {
         id: existing.id
@@ -204,6 +216,13 @@ export async function updateTransaction(
         ...(data.amount !== undefined && {
           amount: data.amount.toFixed(2)
         }),
+        ...(data.type !== undefined && {
+          type: data.type
+        }),
+        ...(data.status !== undefined && {
+          status: data.status
+        }),
+        paidAt: nextPaidAt,
         ...(data.accountId !== undefined && {
           accountId: data.accountId
         }),
@@ -216,10 +235,10 @@ export async function updateTransaction(
       }
     });
 
-    if (existing.status === "PAID") {
+    if (nextStatus === "PAID") {
       await tx.ledgerEntry.create({
         data: {
-          type: existing.type === "INCOME" ? "CREDIT" : "DEBIT",
+          type: nextType === "INCOME" ? "CREDIT" : "DEBIT",
           amount: (data.amount ?? Number(existing.amount)).toFixed(2),
           description: data.description ?? existing.description,
           userId,
@@ -240,6 +259,8 @@ export async function updateTransaction(
           before: {
             description: existing.description,
             amount: existing.amount.toString(),
+            type: existing.type,
+            status: existing.status,
             accountId: existing.accountId,
             categoryId: existing.categoryId,
             dueDate: existing.dueDate?.toISOString() ?? null
@@ -247,6 +268,8 @@ export async function updateTransaction(
           after: {
             description: updated.description,
             amount: updated.amount.toString(),
+            type: updated.type,
+            status: updated.status,
             accountId: updated.accountId,
             categoryId: updated.categoryId,
             dueDate: updated.dueDate?.toISOString() ?? null
@@ -407,5 +430,66 @@ export async function cancelTransaction(
     });
 
     return updated;
+  });
+}
+
+// Excluir movimentação permanentemente
+export async function deleteTransaction(
+  userId: string,
+  transactionId: string
+) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.transaction.findFirst({
+      where: {
+        id: transactionId,
+        userId
+      }
+    });
+
+    if (!existing) {
+      return false;
+    }
+
+    // Remover vínculo de estorno entre lançamentos antes de apagá-los
+    await tx.ledgerEntry.updateMany({
+      where: {
+        transactionId: existing.id,
+        reversesEntryId: {
+          not: null
+        }
+      },
+      data: {
+        reversesEntryId: null
+      }
+    });
+
+    await tx.ledgerEntry.deleteMany({
+      where: {
+        transactionId: existing.id
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "DELETE",
+        entityType: "TRANSACTION",
+        entityId: existing.id,
+        userId,
+        details: {
+          description: existing.description,
+          amount: existing.amount.toString(),
+          type: existing.type,
+          status: existing.status
+        }
+      }
+    });
+
+    await tx.transaction.delete({
+      where: {
+        id: existing.id
+      }
+    });
+
+    return true;
   });
 }
