@@ -33,8 +33,8 @@ app.use(
   })
 );
 
-// Permite receber JSON
-app.use(express.json());
+// Permite receber JSON (inclui envio de comprovantes em base64)
+app.use(express.json({ limit: "8mb" }));
 
 // Configuração das sessões
 app.use(sessionMiddleware);

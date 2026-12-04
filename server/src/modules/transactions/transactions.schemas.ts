@@ -95,3 +95,21 @@ export const updateTransactionSchema = z.object({
 export const payTransactionSchema = z.object({
   paidAt: normalizedDateInputSchema
 });
+
+const allowedReceiptMimes = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf"
+] as const;
+
+// Validação para anexar comprovante
+export const receiptUploadSchema = z.object({
+  fileName: z
+    .string()
+    .trim()
+    .min(1, "Nome do arquivo inválido.")
+    .max(180, "Nome do arquivo muito longo."),
+  mimeType: z.enum(allowedReceiptMimes),
+  dataBase64: z.string().min(1, "Arquivo vazio.")
+});

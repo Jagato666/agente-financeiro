@@ -1,6 +1,30 @@
 
+import fs from "node:fs";
+import path from "node:path";
 import { prisma } from "../../config/database.js";
 import { syncRecurringExpenses } from "../recurring/recurring.service.js";
+
+const RECEIPTS_DIR = path.resolve(process.cwd(), "uploads", "receipts");
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024; // 5 MB
+
+const MIME_TO_EXT: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "application/pdf": ".pdf"
+};
+
+function removeReceiptFileSafe(receiptPath: string | null | undefined) {
+  if (!receiptPath) return;
+  const fullPath = path.join(RECEIPTS_DIR, path.basename(receiptPath));
+  if (fs.existsSync(fullPath)) {
+    try {
+      fs.unlinkSync(fullPath);
+    } catch {
+      // Ignora erro de remoção física se o arquivo já não existir
+    }
+  }
+}
 
 // Listar movimentações do usuário
 export async function getTransactions(userId: string) {
@@ -506,6 +530,165 @@ export async function deleteTransaction(
       }
     });
 
+    removeReceiptFileSafe(existing.receiptPath);
+
     return true;
   });
+}
+
+// Anexar ou substituir comprovante de uma movimentação
+export async function attachTransactionReceipt(
+  userId: string,
+  transactionId: string,
+  data: {
+    fileName: string;
+    mimeType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+    dataBase64: string;
+  }
+) {
+  const existing = await prisma.transaction.findFirst({
+    where: {
+      id: transactionId,
+      userId
+    }
+  });
+
+  if (!existing) {
+    return null;
+  }
+
+  const rawBase64 = data.dataBase64.includes(",")
+    ? data.dataBase64.slice(data.dataBase64.indexOf(",") + 1)
+    : data.dataBase64;
+
+  const buffer = Buffer.from(rawBase64, "base64");
+
+  if (buffer.length === 0) {
+    throw new Error("Arquivo de comprovante inválido ou vazio.");
+  }
+
+  if (buffer.length > MAX_RECEIPT_BYTES) {
+    throw new Error("O comprovante deve ter no máximo 5 MB.");
+  }
+
+  fs.mkdirSync(RECEIPTS_DIR, { recursive: true });
+
+  const ext = MIME_TO_EXT[data.mimeType] ?? ".bin";
+  const storedFileName = `${existing.id}-${Date.now()}${ext}`;
+  const destinationPath = path.join(RECEIPTS_DIR, storedFileName);
+
+  fs.writeFileSync(destinationPath, buffer);
+
+  const previousReceiptPath = existing.receiptPath;
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.transaction.update({
+      where: { id: existing.id },
+      data: {
+        receiptName: data.fileName,
+        receiptMime: data.mimeType,
+        receiptPath: storedFileName
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "TRANSACTION",
+        entityId: existing.id,
+        userId,
+        details: {
+          action: "ATTACH_RECEIPT",
+          receiptName: data.fileName,
+          receiptMime: data.mimeType
+        }
+      }
+    });
+
+    return saved;
+  });
+
+  if (previousReceiptPath && previousReceiptPath !== storedFileName) {
+    removeReceiptFileSafe(previousReceiptPath);
+  }
+
+  return updated;
+}
+
+// Obter comprovante de uma movimentação do usuário
+export async function getTransactionReceipt(
+  userId: string,
+  transactionId: string
+) {
+  const existing = await prisma.transaction.findFirst({
+    where: {
+      id: transactionId,
+      userId
+    },
+    select: {
+      receiptName: true,
+      receiptMime: true,
+      receiptPath: true
+    }
+  });
+
+  if (!existing || !existing.receiptPath || !existing.receiptMime) {
+    return null;
+  }
+
+  const fullPath = path.join(RECEIPTS_DIR, path.basename(existing.receiptPath));
+  if (!fs.existsSync(fullPath)) {
+    return null;
+  }
+
+  return {
+    fullPath,
+    fileName: existing.receiptName ?? path.basename(existing.receiptPath),
+    mimeType: existing.receiptMime
+  };
+}
+
+// Remover comprovante de uma movimentação
+export async function removeTransactionReceipt(
+  userId: string,
+  transactionId: string
+) {
+  const existing = await prisma.transaction.findFirst({
+    where: {
+      id: transactionId,
+      userId
+    }
+  });
+
+  if (!existing) {
+    return false;
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.transaction.update({
+      where: { id: existing.id },
+      data: {
+        receiptName: null,
+        receiptMime: null,
+        receiptPath: null
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "UPDATE",
+        entityType: "TRANSACTION",
+        entityId: existing.id,
+        userId,
+        details: {
+          action: "REMOVE_RECEIPT",
+          previousReceiptName: existing.receiptName
+        }
+      }
+    });
+  });
+
+  removeReceiptFileSafe(existing.receiptPath);
+
+  return true;
 }

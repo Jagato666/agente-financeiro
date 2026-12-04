@@ -175,6 +175,9 @@ model Transaction {
 
   dueDate     DateTime?
   paidAt      DateTime?
+  receiptName String?
+  receiptMime String?
+  receiptPath String?
 
   userId             String
   accountId          String

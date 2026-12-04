@@ -6,7 +6,8 @@ import { requireAuth, AuthRequest } from "../../middlewares/auth.js";
 import {
   createTransactionSchema,
   updateTransactionSchema,
-  payTransactionSchema
+  payTransactionSchema,
+  receiptUploadSchema
 } from "./transactions.schemas.js";
 
 import {
@@ -15,7 +16,10 @@ import {
   updateTransaction,
   payTransaction,
   cancelTransaction,
-  deleteTransaction
+  deleteTransaction,
+  attachTransactionReceipt,
+  getTransactionReceipt,
+  removeTransactionReceipt
 } from "./transactions.service.js";
 
 const router = Router();
@@ -235,6 +239,125 @@ router.delete("/:id", async (req: AuthRequest, res) => {
     return res.status(500).json({
       success: false,
       message: "Erro ao excluir movimentação."
+    });
+  }
+});
+
+// Anexar comprovante
+router.post("/:id/receipt", async (req: AuthRequest, res) => {
+  try {
+    const transactionId = req.params.id;
+
+    if (typeof transactionId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "ID da movimentação inválido."
+      });
+    }
+
+    const data = receiptUploadSchema.parse(req.body);
+    const updated = await attachTransactionReceipt(
+      req.userId!,
+      transactionId,
+      data
+    );
+
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        message: "Movimentação não encontrada."
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Comprovante anexado com sucesso!",
+      transaction: updated
+    });
+  } catch (error) {
+    if (error instanceof Error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Erro ao anexar comprovante."
+    });
+  }
+});
+
+// Visualizar / baixar comprovante
+router.get("/:id/receipt", async (req: AuthRequest, res) => {
+  try {
+    const transactionId = req.params.id;
+
+    if (typeof transactionId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "ID da movimentação inválido."
+      });
+    }
+
+    const receipt = await getTransactionReceipt(req.userId!, transactionId);
+
+    if (!receipt) {
+      return res.status(404).json({
+        success: false,
+        message: "Comprovante não encontrado."
+      });
+    }
+
+    res.setHeader("Content-Type", receipt.mimeType);
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${encodeURIComponent(receipt.fileName)}"`
+    );
+
+    return res.sendFile(receipt.fullPath);
+  } catch (error) {
+    console.error("Erro ao buscar comprovante:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Erro ao abrir comprovante."
+    });
+  }
+});
+
+// Remover comprovante
+router.delete("/:id/receipt", async (req: AuthRequest, res) => {
+  try {
+    const transactionId = req.params.id;
+
+    if (typeof transactionId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "ID da movimentação inválido."
+      });
+    }
+
+    const removed = await removeTransactionReceipt(req.userId!, transactionId);
+
+    if (!removed) {
+      return res.status(404).json({
+        success: false,
+        message: "Movimentação não encontrada."
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Comprovante removido com sucesso!"
+    });
+  } catch (error) {
+    console.error("Erro ao remover comprovante:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Erro ao remover comprovante."
     });
   }
 });

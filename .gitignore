@@ -18,3 +18,5 @@ npm-debug.log*
 # Configurações locais
 .DS_Store
 .vscode/
+
+server/uploads/

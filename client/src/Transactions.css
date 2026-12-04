@@ -380,3 +380,65 @@
     grid-template-columns: 1fr;
   }
 }
+
+.receipt-file-input {
+  padding: 9px 10px !important;
+  font-size: 12px !important;
+  cursor: pointer;
+}
+
+.receipt-selected-note {
+  font-size: 11px;
+  color: #a69cff;
+  margin-top: -6px;
+}
+
+.receipt-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  flex-wrap: wrap;
+}
+
+.receipt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #23263a;
+  color: #a69cff;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.receipt-link:hover {
+  background: #2d314b;
+  text-decoration: underline;
+}
+
+.tx-attach-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px dashed #3d4054;
+  background: #1a1b24;
+  color: #a0a2b1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.tx-attach-label:hover {
+  border-color: #7569e8;
+  color: #e8e9f0;
+}
+
+.tx-attach-label input[type='file'] {
+  display: none;
+}

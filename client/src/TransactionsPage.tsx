@@ -25,6 +25,8 @@ type Transaction = {
   paidAt: string | null
   createdAt: string
   recurringExpenseId?: string | null
+  receiptName?: string | null
+  receiptMime?: string | null
   account: {
     id: string
     name: string
@@ -93,6 +95,30 @@ function getTodayInputDate() {
   return `${year}-${month}-${day}`
 }
 
+const ALLOWED_RECEIPT_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+]
+const MAX_RECEIPT_SIZE = 5 * 1024 * 1024
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result)
+      } else {
+        reject(new Error('Não foi possível ler o arquivo selecionado.'))
+      }
+    }
+    reader.onerror = () =>
+      reject(new Error('Erro ao ler o arquivo selecionado.'))
+    reader.readAsDataURL(file)
+  })
+}
+
 export default function TransactionsPage({
   onTransactionCreated,
 }: {
@@ -126,6 +152,10 @@ export default function TransactionsPage({
   const [categoryId, setCategoryId] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [paidAt, setPaidAt] = useState('')
+  const [receiptFile, setReceiptFile] = useState<File | null>(null)
+  const [uploadingReceiptId, setUploadingReceiptId] = useState<string | null>(
+    null,
+  )
 
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('ALL')
@@ -284,6 +314,7 @@ export default function TransactionsPage({
     setCategoryId('')
     setDueDate('')
     setPaidAt('')
+    setReceiptFile(null)
     setAccountId((current) =>
       accounts.some((acc) => acc.id === current)
         ? current
@@ -355,6 +386,12 @@ export default function TransactionsPage({
               ? 'Não foi possível atualizar a movimentação.'
               : 'Não foi possível cadastrar a movimentação.'),
         )
+      }
+
+      const targetTransactionId = editingId ?? data.transaction?.id
+
+      if (receiptFile && targetTransactionId) {
+        await uploadReceiptForTransaction(targetTransactionId, receiptFile)
       }
 
       resetForm()
@@ -455,6 +492,95 @@ export default function TransactionsPage({
       )
     } finally {
       setConfirmingPayId(null)
+    }
+  }
+
+  async function uploadReceiptForTransaction(
+    transactionId: string,
+    file: File,
+  ) {
+    if (!ALLOWED_RECEIPT_TYPES.includes(file.type)) {
+      throw new Error(
+        'Formato inválido. Envie PNG, JPG, WEBP ou PDF (máx. 5 MB).',
+      )
+    }
+
+    if (file.size > MAX_RECEIPT_SIZE) {
+      throw new Error('O comprovante deve ter no máximo 5 MB.')
+    }
+
+    const dataBase64 = await readFileAsDataUrl(file)
+
+    const response = await fetch(`/api/transactions/${transactionId}/receipt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        fileName: file.name,
+        mimeType: file.type,
+        dataBase64,
+      }),
+    })
+
+    const data = (await response.json()) as ApiResponse<{
+      transaction?: Transaction
+    }>
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || 'Não foi possível anexar o comprovante.')
+    }
+  }
+
+  async function handleQuickAttachReceipt(transactionId: string, file: File) {
+    setUploadingReceiptId(transactionId)
+    setError('')
+    setSuccess('')
+
+    try {
+      await uploadReceiptForTransaction(transactionId, file)
+      setSuccess('Comprovante anexado com sucesso!')
+      setReloadKey((current) => current + 1)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Erro ao anexar comprovante.',
+      )
+    } finally {
+      setUploadingReceiptId(null)
+    }
+  }
+
+  async function handleRemoveReceipt(transactionId: string) {
+    setUploadingReceiptId(transactionId)
+    setError('')
+    setSuccess('')
+
+    try {
+      const response = await fetch(
+        `/api/transactions/${transactionId}/receipt`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+        },
+      )
+
+      const data = (await response.json()) as ApiResponse<object>
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Não foi possível remover o comprovante.',
+        )
+      }
+
+      setSuccess(data.message || 'Comprovante removido com sucesso!')
+      setReloadKey((current) => current + 1)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Erro ao remover comprovante.',
+      )
+    } finally {
+      setUploadingReceiptId(null)
     }
   }
 
@@ -703,6 +829,25 @@ export default function TransactionsPage({
                 </label>
               )}
 
+              <label>
+                Comprovante (opcional — PNG, JPG, WEBP ou PDF, máx. 5 MB)
+                <input
+                  type="file"
+                  className="receipt-file-input"
+                  accept="image/png,image/jpeg,image/webp,application/pdf"
+                  onChange={(event) => {
+                    const selected = event.target.files?.[0] ?? null
+                    setReceiptFile(selected)
+                  }}
+                />
+              </label>
+
+              {receiptFile && (
+                <span className="receipt-selected-note">
+                  📎 Selecionado: {receiptFile.name}
+                </span>
+              )}
+
               {error && <div className="auth-error">{error}</div>}
               {success && <div className="account-success">{success}</div>}
 
@@ -825,6 +970,31 @@ export default function TransactionsPage({
                           ? `Vencimento: ${formatDate(transaction.dueDate)}`
                           : `Criada em: ${formatDate(transaction.createdAt)}`}
                     </small>
+
+                    {transaction.receiptName && (
+                      <div className="receipt-chip-row">
+                        <a
+                          href={`/api/transactions/${transaction.id}/receipt`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="receipt-link"
+                          title={transaction.receiptName}
+                        >
+                          📎 {transaction.receiptName}
+                        </a>
+                        <button
+                          type="button"
+                          className="tx-action-btn delete"
+                          onClick={() =>
+                            void handleRemoveReceipt(transaction.id)
+                          }
+                          disabled={uploadingReceiptId === transaction.id}
+                          title="Remover comprovante"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="transaction-item-value">
@@ -849,6 +1019,32 @@ export default function TransactionsPage({
                     </span>
 
                     <div className="transaction-actions">
+                      {!transaction.receiptName && (
+                        <label
+                          className="tx-attach-label"
+                          title="Anexar comprovante"
+                        >
+                          {uploadingReceiptId === transaction.id
+                            ? 'Enviando...'
+                            : '📎 Anexar'}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,application/pdf"
+                            disabled={uploadingReceiptId === transaction.id}
+                            onChange={(event) => {
+                              const file = event.target.files?.[0]
+                              if (file) {
+                                void handleQuickAttachReceipt(
+                                  transaction.id,
+                                  file,
+                                )
+                              }
+                              event.target.value = ''
+                            }}
+                          />
+                        </label>
+                      )}
+
                       {transaction.status === 'PENDING' &&
                         payingId !== transaction.id && (
                           <button
