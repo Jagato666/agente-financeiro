@@ -50,3 +50,90 @@
 .summary-value.positive {
   color: #55d6a0;
 }
+
+.comparison-panel {
+  margin-bottom: 18px;
+}
+
+.comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.comparison-item {
+  background: #15161e;
+  border: 1px solid #2b2c37;
+  border-radius: 10px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.comparison-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.comparison-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #b5b7c7;
+}
+
+.comparison-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.comparison-badge.favorable {
+  background: #17352b;
+  color: #55d6a0;
+}
+
+.comparison-badge.unfavorable {
+  background: #3d242b;
+  color: #f0808b;
+}
+
+.comparison-badge.neutral {
+  background: #272834;
+  color: #9fa1b3;
+}
+
+.comparison-values {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.comparison-values strong {
+  font-size: 16px;
+  color: #f0f0f5;
+}
+
+.comparison-values span {
+  font-size: 11px;
+  color: #858797;
+}
+
+.comparison-diff {
+  font-size: 11px;
+  color: #9294a5;
+}
+
+@media (max-width: 900px) {
+  .comparison-grid {
+    grid-template-columns: 1fr;
+  }
+}

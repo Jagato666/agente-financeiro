@@ -10,6 +10,20 @@ type DashboardAccount = {
   createdAt: string
 }
 
+type PreviousMonthComparison = {
+  currentMonthLabel: string
+  previousMonthLabel: string
+  previousIncome: string
+  previousExpense: string
+  previousResult: string
+  incomeDiff: string
+  expenseDiff: string
+  resultDiff: string
+  incomeChangePercent: number | null
+  expenseChangePercent: number | null
+  resultChangePercent: number | null
+}
+
 type DashboardPayload = {
   availableBalance: string
   activeAccountsCount: number
@@ -22,6 +36,7 @@ type DashboardPayload = {
   monthlyResult: string
   monthlyResultStatus: 'SURPLUS' | 'DEFICIT' | 'NEUTRAL'
   savingsRate: number | null
+  previousMonthComparison: PreviousMonthComparison
   accounts: DashboardAccount[]
 }
 
@@ -43,6 +58,43 @@ function formatCurrency(value: number) {
     style: 'currency',
     currency: 'BRL',
   }).format(value)
+}
+
+function formatSignedCurrency(value: number) {
+  if (value > 0) return `+${formatCurrency(value)}`
+  return formatCurrency(value)
+}
+
+function formatVariationBadge(
+  percent: number | null,
+  diff: number,
+  invertFavorable = false,
+): { text: string; tone: 'favorable' | 'unfavorable' | 'neutral' } {
+  if (diff === 0) {
+    return { text: 'Estável (0%)', tone: 'neutral' }
+  }
+
+  const isPositive = diff > 0
+  const tone = invertFavorable
+    ? isPositive
+      ? 'unfavorable'
+      : 'favorable'
+    : isPositive
+      ? 'favorable'
+      : 'unfavorable'
+
+  if (percent === null) {
+    return {
+      text: isPositive ? 'Novo no mês' : 'Reduziu',
+      tone,
+    }
+  }
+
+  const sign = percent > 0 ? '+' : ''
+  return {
+    text: `${sign}${percent.toFixed(1).replace('.', ',')}%`,
+    tone,
+  }
 }
 
 export default function DashboardPage({
@@ -193,6 +245,27 @@ export default function DashboardPage({
         ? '▼'
         : '='
 
+  const comparison = data?.previousMonthComparison
+  const incomeBadge = comparison
+    ? formatVariationBadge(
+        comparison.incomeChangePercent,
+        Number(comparison.incomeDiff),
+      )
+    : null
+  const expenseBadge = comparison
+    ? formatVariationBadge(
+        comparison.expenseChangePercent,
+        Number(comparison.expenseDiff),
+        true,
+      )
+    : null
+  const resultBadge = comparison
+    ? formatVariationBadge(
+        comparison.resultChangePercent,
+        Number(comparison.resultDiff),
+      )
+    : null
+
   return (
     <section className="dashboard">
       <div className="welcome-section">
@@ -281,6 +354,98 @@ export default function DashboardPage({
           <span className="card-description">{monthlyResultDescription}</span>
         </article>
       </section>
+
+      <article className="panel comparison-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Comparativo com o mês anterior</h2>
+            <p>
+              {comparison
+                ? `${comparison.currentMonthLabel} comparado a ${comparison.previousMonthLabel}`
+                : 'Evolução mensal de receitas, despesas e resultado'}
+            </p>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="simple-empty">Carregando comparativo mensal...</div>
+        ) : !comparison ? (
+          <div className="simple-empty">
+            Não foi possível exibir o comparativo mensal.
+          </div>
+        ) : (
+          <div className="comparison-grid">
+            <div className="comparison-item">
+              <div className="comparison-item-top">
+                <span className="comparison-label">Receitas</span>
+                {incomeBadge && (
+                  <span className={`comparison-badge ${incomeBadge.tone}`}>
+                    {incomeBadge.text}
+                  </span>
+                )}
+              </div>
+
+              <div className="comparison-values">
+                <strong>{formatCurrency(monthlyIncomeNumber)}</strong>
+                <span>
+                  {comparison.previousMonthLabel}:{' '}
+                  {formatCurrency(Number(comparison.previousIncome))}
+                </span>
+              </div>
+
+              <span className="comparison-diff">
+                Diferença: {formatSignedCurrency(Number(comparison.incomeDiff))}
+              </span>
+            </div>
+
+            <div className="comparison-item">
+              <div className="comparison-item-top">
+                <span className="comparison-label">Despesas</span>
+                {expenseBadge && (
+                  <span className={`comparison-badge ${expenseBadge.tone}`}>
+                    {expenseBadge.text}
+                  </span>
+                )}
+              </div>
+
+              <div className="comparison-values">
+                <strong>{formatCurrency(monthlyExpenseNumber)}</strong>
+                <span>
+                  {comparison.previousMonthLabel}:{' '}
+                  {formatCurrency(Number(comparison.previousExpense))}
+                </span>
+              </div>
+
+              <span className="comparison-diff">
+                Diferença: {formatSignedCurrency(Number(comparison.expenseDiff))}
+              </span>
+            </div>
+
+            <div className="comparison-item">
+              <div className="comparison-item-top">
+                <span className="comparison-label">Resultado mensal</span>
+                {resultBadge && (
+                  <span className={`comparison-badge ${resultBadge.tone}`}>
+                    {resultBadge.text}
+                  </span>
+                )}
+              </div>
+
+              <div className="comparison-values">
+                <strong>{formatSignedCurrency(monthlyResultNumber)}</strong>
+                <span>
+                  {comparison.previousMonthLabel}:{' '}
+                  {formatSignedCurrency(Number(comparison.previousResult))}
+                </span>
+              </div>
+
+              <span className="comparison-diff">
+                Diferença: {formatSignedCurrency(Number(comparison.resultDiff))}
+              </span>
+            </div>
+          </div>
+        )}
+      </article>
 
       <section className="content-grid">
         <article className="panel transactions-panel">

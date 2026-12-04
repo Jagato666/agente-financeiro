@@ -1,12 +1,49 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 
+const MONTH_SHORT_NAMES = [
+  "Jan",
+  "Fev",
+  "Mar",
+  "Abr",
+  "Mai",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Set",
+  "Out",
+  "Nov",
+  "Dez"
+];
+
+function formatMonthLabel(date: Date) {
+  return `${MONTH_SHORT_NAMES[date.getMonth()]}/${date.getFullYear()}`;
+}
+
+function calculatePercentageChange(
+  current: Prisma.Decimal,
+  previous: Prisma.Decimal
+): number | null {
+  if (previous.isZero()) {
+    return null;
+  }
+
+  return Number(
+    current
+      .minus(previous)
+      .dividedBy(previous.abs())
+      .times(100)
+      .toFixed(1)
+  );
+}
+
 export async function getDashboardSummary(
   userId: string,
   referenceDate: Date = new Date()
 ) {
   const currentYear = referenceDate.getFullYear();
   const currentMonth = referenceDate.getMonth();
+  const startOfPreviousMonth = new Date(currentYear, currentMonth - 1, 1, 0, 0, 0, 0);
   const startOfCurrentMonth = new Date(currentYear, currentMonth, 1, 0, 0, 0, 0);
   const startOfNextMonth = new Date(currentYear, currentMonth + 1, 1, 0, 0, 0, 0);
 
@@ -80,6 +117,9 @@ export async function getDashboardSummary(
   let monthlyExpenseCount = 0;
   let pendingMonthlyExpense = new Prisma.Decimal(0);
 
+  let previousMonthIncome = new Prisma.Decimal(0);
+  let previousMonthExpense = new Prisma.Decimal(0);
+
   for (const tx of transactions) {
     if (tx.status === "PAID") {
       const effectiveDate = tx.paidAt ?? tx.createdAt;
@@ -93,6 +133,15 @@ export async function getDashboardSummary(
         } else if (tx.type === "EXPENSE") {
           monthlyExpense = monthlyExpense.plus(tx.amount);
           monthlyExpenseCount += 1;
+        }
+      } else if (
+        effectiveDate >= startOfPreviousMonth &&
+        effectiveDate < startOfCurrentMonth
+      ) {
+        if (tx.type === "INCOME") {
+          previousMonthIncome = previousMonthIncome.plus(tx.amount);
+        } else if (tx.type === "EXPENSE") {
+          previousMonthExpense = previousMonthExpense.plus(tx.amount);
         }
       }
     } else if (tx.status === "PENDING") {
@@ -124,6 +173,31 @@ export async function getDashboardSummary(
     ? Number(monthlyResult.dividedBy(monthlyIncome).times(100).toFixed(1))
     : null;
 
+  const previousMonthResult = previousMonthIncome.minus(previousMonthExpense);
+
+  const previousMonthComparison = {
+    currentMonthLabel: formatMonthLabel(startOfCurrentMonth),
+    previousMonthLabel: formatMonthLabel(startOfPreviousMonth),
+    previousIncome: previousMonthIncome.toFixed(2),
+    previousExpense: previousMonthExpense.toFixed(2),
+    previousResult: previousMonthResult.toFixed(2),
+    incomeDiff: monthlyIncome.minus(previousMonthIncome).toFixed(2),
+    expenseDiff: monthlyExpense.minus(previousMonthExpense).toFixed(2),
+    resultDiff: monthlyResult.minus(previousMonthResult).toFixed(2),
+    incomeChangePercent: calculatePercentageChange(
+      monthlyIncome,
+      previousMonthIncome
+    ),
+    expenseChangePercent: calculatePercentageChange(
+      monthlyExpense,
+      previousMonthExpense
+    ),
+    resultChangePercent: calculatePercentageChange(
+      monthlyResult,
+      previousMonthResult
+    )
+  };
+
   return {
     availableBalance: availableBalance.toFixed(2),
     activeAccountsCount: activeAccounts.length,
@@ -136,6 +210,7 @@ export async function getDashboardSummary(
     monthlyResult: monthlyResult.toFixed(2),
     monthlyResultStatus,
     savingsRate,
+    previousMonthComparison,
     accounts: activeAccounts
   };
 }
