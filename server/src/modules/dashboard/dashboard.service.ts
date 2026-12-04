@@ -75,7 +75,14 @@ export async function getDashboardSummary(
         status: true,
         paidAt: true,
         dueDate: true,
-        createdAt: true
+        createdAt: true,
+        category: {
+          select: {
+            id: true,
+            name: true,
+            color: true
+          }
+        }
       }
     })
   ]);
@@ -138,6 +145,15 @@ export async function getDashboardSummary(
   });
 
   const sixMonthsStart = monthlyBuckets[0].start;
+  const categoryExpensesMap = new Map<
+    string,
+    {
+      categoryId: string | null;
+      name: string;
+      color: string;
+      amount: Prisma.Decimal;
+    }
+  >();
 
   for (const tx of transactions) {
     if (tx.status === "PAID") {
@@ -167,6 +183,20 @@ export async function getDashboardSummary(
         } else if (tx.type === "EXPENSE") {
           monthlyExpense = monthlyExpense.plus(tx.amount);
           monthlyExpenseCount += 1;
+
+          const categoryKey = tx.category?.id ?? "uncategorized";
+          const existingCategory = categoryExpensesMap.get(categoryKey);
+
+          if (existingCategory) {
+            existingCategory.amount = existingCategory.amount.plus(tx.amount);
+          } else {
+            categoryExpensesMap.set(categoryKey, {
+              categoryId: tx.category?.id ?? null,
+              name: tx.category?.name ?? "Sem categoria",
+              color: tx.category?.color ?? "#64748b",
+              amount: new Prisma.Decimal(tx.amount)
+            });
+          }
         }
       } else if (
         effectiveDate >= startOfPreviousMonth &&
@@ -242,6 +272,18 @@ export async function getDashboardSummary(
     result: bucket.income.minus(bucket.expense).toFixed(2)
   }));
 
+  const expensesByCategory = Array.from(categoryExpensesMap.values())
+    .sort((a, b) => b.amount.comparedTo(a.amount))
+    .map((item) => ({
+      categoryId: item.categoryId,
+      name: item.name,
+      color: item.color,
+      amount: item.amount.toFixed(2),
+      percentage: monthlyExpense.greaterThan(0)
+        ? Number(item.amount.dividedBy(monthlyExpense).times(100).toFixed(1))
+        : 0
+    }));
+
   return {
     availableBalance: availableBalance.toFixed(2),
     activeAccountsCount: activeAccounts.length,
@@ -256,6 +298,7 @@ export async function getDashboardSummary(
     savingsRate,
     previousMonthComparison,
     incomeVsExpenseChart,
+    expensesByCategory,
     accounts: activeAccounts
   };
 }

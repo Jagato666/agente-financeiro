@@ -34,6 +34,14 @@ type IncomeVsExpensePoint = {
   result: string
 }
 
+type CategoryExpenseItem = {
+  categoryId: string | null
+  name: string
+  color: string
+  amount: string
+  percentage: number
+}
+
 type DashboardPayload = {
   availableBalance: string
   activeAccountsCount: number
@@ -48,6 +56,7 @@ type DashboardPayload = {
   savingsRate: number | null
   previousMonthComparison: PreviousMonthComparison
   incomeVsExpenseChart: IncomeVsExpensePoint[]
+  expensesByCategory: CategoryExpenseItem[]
   accounts: DashboardAccount[]
 }
 
@@ -286,6 +295,29 @@ export default function DashboardPage({
   const activeBarPoint =
     chartSeries[selectedBarIndex ?? chartSeries.length - 1] ?? null
 
+  const expensesByCategory = data?.expensesByCategory ?? []
+  const donutRadius = 54
+  const donutCircumference = 2 * Math.PI * donutRadius
+  const donutSegments = expensesByCategory.reduce<{
+    offset: number
+    items: Array<CategoryExpenseItem & { dashLength: number; dashOffset: number }>
+  }>(
+    (acc, item) => {
+      const fraction =
+        monthlyExpenseNumber > 0
+          ? Number(item.amount) / monthlyExpenseNumber
+          : 0
+      const dashLength = fraction * donutCircumference
+      const dashOffset = -acc.offset
+
+      return {
+        offset: acc.offset + dashLength,
+        items: [...acc.items, { ...item, dashLength, dashOffset }],
+      }
+    },
+    { offset: 0, items: [] },
+  ).items
+
   return (
     <section className="dashboard">
       <div className="welcome-section">
@@ -467,7 +499,7 @@ export default function DashboardPage({
         )}
       </article>
 
-      <section className="charts-grid single-chart">
+      <section className="charts-grid">
         <article className="panel">
           <div className="panel-header">
             <div>
@@ -564,6 +596,93 @@ export default function DashboardPage({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+        </article>
+
+        <article className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Despesas por categoria</h2>
+              <p>Distribuição dos gastos pagos neste mês</p>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="simple-empty">Carregando categorias...</div>
+          ) : expensesByCategory.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-icon">◎</div>
+              <strong>Nenhuma despesa no mês</strong>
+              <span>
+                As despesas pagas no mês atual serão agrupadas por categoria
+                aqui.
+              </span>
+            </div>
+          ) : (
+            <div className="category-chart-content">
+              <div className="donut-container">
+                <svg className="donut-svg" viewBox="0 0 140 140">
+                  <circle
+                    cx="70"
+                    cy="70"
+                    r={donutRadius}
+                    fill="transparent"
+                    stroke="#262733"
+                    strokeWidth="16"
+                  />
+                  {donutSegments.map((segment) => (
+                    <circle
+                      key={segment.categoryId ?? 'uncategorized'}
+                      cx="70"
+                      cy="70"
+                      r={donutRadius}
+                      fill="transparent"
+                      stroke={segment.color}
+                      strokeWidth="16"
+                      strokeDasharray={`${segment.dashLength} ${donutCircumference}`}
+                      strokeDashoffset={segment.dashOffset}
+                    >
+                      <title>
+                        {`${segment.name}: ${formatCurrency(Number(segment.amount))} (${segment.percentage.toFixed(1).replace('.', ',')}%)`}
+                      </title>
+                    </circle>
+                  ))}
+                </svg>
+
+                <div className="donut-center">
+                  <span>Total</span>
+                  <strong>{formatCurrency(monthlyExpenseNumber)}</strong>
+                </div>
+              </div>
+
+              <div className="category-breakdown-list">
+                {expensesByCategory.map((item) => (
+                  <div
+                    className="category-breakdown-item"
+                    key={item.categoryId ?? 'uncategorized'}
+                  >
+                    <div className="category-breakdown-left">
+                      <span
+                        className="category-color-dot"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span className="category-breakdown-name">
+                        {item.name}
+                      </span>
+                    </div>
+
+                    <div className="category-breakdown-right">
+                      <span className="category-breakdown-percent">
+                        {item.percentage.toFixed(1).replace('.', ',')}%
+                      </span>
+                      <strong className="category-breakdown-amount">
+                        {formatCurrency(Number(item.amount))}
+                      </strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </article>
