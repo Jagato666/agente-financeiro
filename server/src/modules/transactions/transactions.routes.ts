@@ -7,7 +7,8 @@ import {
   createTransactionSchema,
   updateTransactionSchema,
   payTransactionSchema,
-  receiptUploadSchema
+  receiptUploadSchema,
+  listTransactionsQuerySchema
 } from "./transactions.schemas.js";
 
 import {
@@ -30,7 +31,8 @@ router.use(requireAuth);
 // Listar movimentações
 router.get("/", async (req: AuthRequest, res) => {
   try {
-    const transactions = await getTransactions(req.userId!);
+    const filters = listTransactionsQuerySchema.parse(req.query);
+    const transactions = await getTransactions(req.userId!, filters);
 
     return res.json({
       success: true,

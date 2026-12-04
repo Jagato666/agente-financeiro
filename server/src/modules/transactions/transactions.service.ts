@@ -26,12 +26,27 @@ function removeReceiptFileSafe(receiptPath: string | null | undefined) {
   }
 }
 
-// Listar movimentações do usuário
-export async function getTransactions(userId: string) {
+// Listar movimentações do usuário (com busca opcional por descrição)
+export async function getTransactions(
+  userId: string,
+  filters?: {
+    search?: string;
+  }
+) {
   await syncRecurringExpenses(userId);
 
   return prisma.transaction.findMany({
-    where: { userId },
+    where: {
+      userId,
+      ...(filters?.search
+        ? {
+            description: {
+              contains: filters.search,
+              mode: "insensitive"
+            }
+          }
+        : {})
+    },
     include: {
       account: {
         select: {

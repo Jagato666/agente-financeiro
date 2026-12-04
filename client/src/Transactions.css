@@ -442,3 +442,31 @@
 .tx-attach-label input[type='file'] {
   display: none;
 }
+
+.search-input-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-input-group input {
+  flex: 1;
+}
+
+.search-clear-btn {
+  padding: 11px 12px;
+  border-radius: 8px;
+  border: 1px solid #353642;
+  background: #1d1e27;
+  color: #b5b7c7;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.search-clear-btn:hover {
+  border-color: #7569e8;
+  color: #e8e9f0;
+}

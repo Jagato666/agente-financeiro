@@ -87,6 +87,13 @@ function toInputDate(value: string | null) {
   return value.slice(0, 10)
 }
 
+function normalizeSearchText(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
 function getTodayInputDate() {
   const now = new Date()
   const year = now.getFullYear()
@@ -286,14 +293,12 @@ export default function TransactionsPage({
   )
 
   const filteredTransactions = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase()
+    const normalizedSearch = normalizeSearchText(search.trim())
 
     return transactions.filter((transaction) => {
       const matchesSearch =
         !normalizedSearch ||
-        transaction.description.toLowerCase().includes(normalizedSearch) ||
-        transaction.account?.name.toLowerCase().includes(normalizedSearch) ||
-        transaction.category?.name.toLowerCase().includes(normalizedSearch)
+        normalizeSearchText(transaction.description).includes(normalizedSearch)
 
       const matchesType =
         typeFilter === 'ALL' || transaction.type === typeFilter
@@ -894,12 +899,24 @@ export default function TransactionsPage({
           </div>
 
           <div className="transaction-filters">
-            <input
-              type="search"
-              placeholder="Buscar descrição, conta ou categoria..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+            <div className="search-input-group">
+              <input
+                type="search"
+                placeholder="Pesquisar por descrição (ex.: salário, mercado, aluguel)..."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                aria-label="Pesquisar por descrição"
+              />
+              {search.trim() !== '' && (
+                <button
+                  type="button"
+                  className="search-clear-btn"
+                  onClick={() => setSearch('')}
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
 
             <div className="transaction-filter-row">
               <select

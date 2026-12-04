@@ -103,6 +103,11 @@ const allowedReceiptMimes = [
   "application/pdf"
 ] as const;
 
+// Validação para filtros de listagem de movimentações
+export const listTransactionsQuerySchema = z.object({
+  search: z.string().trim().max(120).optional()
+});
+
 // Validação para anexar comprovante
 export const receiptUploadSchema = z.object({
   fileName: z
