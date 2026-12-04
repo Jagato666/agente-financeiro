@@ -24,6 +24,7 @@ type Transaction = {
   dueDate: string | null
   paidAt: string | null
   createdAt: string
+  recurringExpenseId?: string | null
   account: {
     id: string
     name: string
@@ -34,6 +35,30 @@ type Transaction = {
     name: string
     color: string | null
   } | null
+}
+
+type RecurringExpense = {
+  id: string
+  description: string
+  amount: string | number
+  frequency: 'WEEKLY' | 'MONTHLY' | 'YEARLY'
+  dayOfMonth: number
+  nextDueDate: string
+  account: {
+    id: string
+    name: string
+  }
+  category: {
+    id: string
+    name: string
+    color: string | null
+  } | null
+}
+
+const frequencyLabels: Record<RecurringExpense['frequency'], string> = {
+  WEEKLY: 'Semanal',
+  MONTHLY: 'Mensal',
+  YEARLY: 'Anual',
 }
 
 type ApiResponse<T> = {
@@ -76,6 +101,9 @@ export default function TransactionsPage({
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [recurringExpenses, setRecurringExpenses] = useState<
+    RecurringExpense[]
+  >([])
 
   const [reloadKey, setReloadKey] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -103,6 +131,23 @@ export default function TransactionsPage({
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
 
+  const [recDescription, setRecDescription] = useState('')
+  const [recAmount, setRecAmount] = useState('')
+  const [recFrequency, setRecFrequency] =
+    useState<RecurringExpense['frequency']>('MONTHLY')
+  const [recNextDueDate, setRecNextDueDate] = useState(getTodayInputDate)
+  const [recAccountId, setRecAccountId] = useState('')
+  const [recCategoryId, setRecCategoryId] = useState('')
+  const [savingRecurring, setSavingRecurring] = useState(false)
+  const [deletingRecurringId, setDeletingRecurringId] = useState<string | null>(
+    null,
+  )
+  const [confirmDeleteRecurringId, setConfirmDeleteRecurringId] = useState<
+    string | null
+  >(null)
+  const [recurringError, setRecurringError] = useState('')
+  const [recurringSuccess, setRecurringSuccess] = useState('')
+
   useEffect(() => {
     let active = true
 
@@ -110,12 +155,17 @@ export default function TransactionsPage({
       try {
         setLoading(true)
 
-        const [accountsResponse, categoriesResponse, transactionsResponse] =
-          await Promise.all([
-            fetch('/api/accounts', { credentials: 'include' }),
-            fetch('/api/categories', { credentials: 'include' }),
-            fetch('/api/transactions', { credentials: 'include' }),
-          ])
+        const [
+          accountsResponse,
+          categoriesResponse,
+          transactionsResponse,
+          recurringResponse,
+        ] = await Promise.all([
+          fetch('/api/accounts', { credentials: 'include' }),
+          fetch('/api/categories', { credentials: 'include' }),
+          fetch('/api/transactions', { credentials: 'include' }),
+          fetch('/api/recurring-expenses', { credentials: 'include' }),
+        ])
 
         const accountsData = (await accountsResponse.json()) as ApiResponse<{
           accounts: Account[]
@@ -128,6 +178,9 @@ export default function TransactionsPage({
           (await transactionsResponse.json()) as ApiResponse<{
             transactions: Transaction[]
           }>
+        const recurringData = (await recurringResponse.json()) as ApiResponse<{
+          recurringExpenses: RecurringExpense[]
+        }>
 
         if (!accountsResponse.ok || !accountsData.success) {
           throw new Error(accountsData.message || 'Erro ao carregar contas.')
@@ -145,6 +198,12 @@ export default function TransactionsPage({
           )
         }
 
+        if (!recurringResponse.ok || !recurringData.success) {
+          throw new Error(
+            recurringData.message || 'Erro ao carregar despesas recorrentes.',
+          )
+        }
+
         if (!active) return
 
         const activeAccounts = accountsData.accounts.filter(
@@ -154,8 +213,14 @@ export default function TransactionsPage({
         setAccounts(activeAccounts)
         setCategories(categoriesData.categories)
         setTransactions(transactionsData.transactions)
+        setRecurringExpenses(recurringData.recurringExpenses)
 
         setAccountId((current) =>
+          activeAccounts.some((account) => account.id === current)
+            ? current
+            : activeAccounts[0]?.id || '',
+        )
+        setRecAccountId((current) =>
           activeAccounts.some((account) => account.id === current)
             ? current
             : activeAccounts[0]?.id || '',
@@ -184,6 +249,10 @@ export default function TransactionsPage({
 
   const availableCategories = categories.filter(
     (category) => category.type === type && category.isActive !== false,
+  )
+
+  const expenseCategories = categories.filter(
+    (category) => category.type === 'EXPENSE' && category.isActive !== false,
   )
 
   const filteredTransactions = useMemo(() => {
@@ -386,6 +455,100 @@ export default function TransactionsPage({
       )
     } finally {
       setConfirmingPayId(null)
+    }
+  }
+
+  async function handleCreateRecurringExpense(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+
+    setSavingRecurring(true)
+    setRecurringError('')
+    setRecurringSuccess('')
+
+    try {
+      const response = await fetch('/api/recurring-expenses', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          description: recDescription,
+          amount: Number(recAmount),
+          frequency: recFrequency,
+          nextDueDate: recNextDueDate,
+          accountId: recAccountId,
+          categoryId: recCategoryId || null,
+        }),
+      })
+
+      const data = (await response.json()) as ApiResponse<{
+        recurringExpense?: RecurringExpense
+      }>
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Não foi possível cadastrar a despesa recorrente.',
+        )
+      }
+
+      setRecDescription('')
+      setRecAmount('')
+      setRecFrequency('MONTHLY')
+      setRecNextDueDate(getTodayInputDate())
+      setRecCategoryId('')
+      setRecurringSuccess(
+        data.message || 'Despesa recorrente cadastrada com sucesso!',
+      )
+
+      setReloadKey((current) => current + 1)
+      onTransactionCreated()
+    } catch (err) {
+      setRecurringError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao cadastrar despesa recorrente.',
+      )
+    } finally {
+      setSavingRecurring(false)
+    }
+  }
+
+  async function handleDeleteRecurringExpense(recurringId: string) {
+    setDeletingRecurringId(recurringId)
+    setRecurringError('')
+    setRecurringSuccess('')
+
+    try {
+      const response = await fetch(`/api/recurring-expenses/${recurringId}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      const data = (await response.json()) as ApiResponse<object>
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Não foi possível excluir a despesa recorrente.',
+        )
+      }
+
+      setConfirmDeleteRecurringId(null)
+      setRecurringSuccess(
+        data.message || 'Despesa recorrente excluída com sucesso!',
+      )
+      setReloadKey((current) => current + 1)
+      onTransactionCreated()
+    } catch (err) {
+      setRecurringError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao excluir despesa recorrente.',
+      )
+    } finally {
+      setDeletingRecurringId(null)
     }
   }
 
@@ -645,7 +808,12 @@ export default function TransactionsPage({
                   </div>
 
                   <div className="transaction-item-info">
-                    <strong>{transaction.description}</strong>
+                    <strong>
+                      {transaction.description}
+                      {transaction.recurringExpenseId && (
+                        <span className="recurring-badge">↻ Recorrente</span>
+                      )}
+                    </strong>
                     <span>
                       {transaction.account?.name || 'Conta'} ·{' '}
                       {transaction.category?.name || 'Sem categoria'}
@@ -784,6 +952,221 @@ export default function TransactionsPage({
           )}
         </article>
       </div>
+
+      <article className="panel recurring-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Despesas recorrentes</h2>
+            <p>
+              Cadastre gastos fixos (aluguel, assinaturas, internet) para gerar
+              lançamentos automaticamente
+            </p>
+          </div>
+          <span className="card-icon purple">↻</span>
+        </div>
+
+        {accounts.length === 0 && !loading ? (
+          <div className="transaction-notice" style={{ marginTop: 14 }}>
+            Cadastre uma conta na tela Contas para registrar despesas
+            recorrentes.
+          </div>
+        ) : (
+          <div className="recurring-grid">
+            <form
+              className="transaction-form"
+              onSubmit={handleCreateRecurringExpense}
+            >
+              <label>
+                Descrição da despesa recorrente
+                <input
+                  type="text"
+                  placeholder="Ex.: Aluguel, Netflix, Internet..."
+                  value={recDescription}
+                  onChange={(event) => setRecDescription(event.target.value)}
+                  minLength={2}
+                  maxLength={120}
+                  required
+                />
+              </label>
+
+              <div className="transaction-form-row">
+                <label>
+                  Valor (R$)
+                  <input
+                    type="number"
+                    min="0.01"
+                    max="999999999999.99"
+                    step="0.01"
+                    placeholder="0,00"
+                    value={recAmount}
+                    onChange={(event) => setRecAmount(event.target.value)}
+                    required
+                  />
+                </label>
+
+                <label>
+                  Frequência
+                  <select
+                    value={recFrequency}
+                    onChange={(event) =>
+                      setRecFrequency(
+                        event.target.value as RecurringExpense['frequency'],
+                      )
+                    }
+                  >
+                    <option value="MONTHLY">Mensal</option>
+                    <option value="WEEKLY">Semanal</option>
+                    <option value="YEARLY">Anual</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="transaction-form-row">
+                <label>
+                  Conta
+                  <select
+                    value={recAccountId}
+                    onChange={(event) => setRecAccountId(event.target.value)}
+                    required
+                  >
+                    {accounts.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  Primeiro vencimento
+                  <input
+                    type="date"
+                    value={recNextDueDate}
+                    onChange={(event) => setRecNextDueDate(event.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+
+              <label>
+                Categoria
+                <select
+                  value={recCategoryId}
+                  onChange={(event) => setRecCategoryId(event.target.value)}
+                >
+                  <option value="">Sem categoria</option>
+                  {expenseCategories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {recurringError && (
+                <div className="auth-error">{recurringError}</div>
+              )}
+              {recurringSuccess && (
+                <div className="account-success">{recurringSuccess}</div>
+              )}
+
+              <button
+                type="submit"
+                className="account-submit"
+                disabled={savingRecurring || !recAccountId}
+              >
+                {savingRecurring
+                  ? 'Salvando...'
+                  : 'Cadastrar despesa recorrente'}
+              </button>
+            </form>
+
+            <div>
+              {loading ? (
+                <div className="simple-empty">
+                  Carregando despesas recorrentes...
+                </div>
+              ) : recurringExpenses.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon">↻</div>
+                  <strong>Nenhuma despesa recorrente</strong>
+                  <span>
+                    Adicione suas contas fixas ao lado para não esquecer nenhum
+                    vencimento.
+                  </span>
+                </div>
+              ) : (
+                <div className="recurring-list">
+                  {recurringExpenses.map((rec) => (
+                    <div className="recurring-item" key={rec.id}>
+                      <div className="recurring-item-info">
+                        <strong>
+                          {rec.description}
+                          <span className="recurring-badge">
+                            {frequencyLabels[rec.frequency]}
+                          </span>
+                        </strong>
+                        <span>
+                          {rec.account.name} ·{' '}
+                          {rec.category?.name || 'Sem categoria'}
+                        </span>
+                        <small>
+                          Próximo ciclo: {formatDate(rec.nextDueDate)}
+                        </small>
+                      </div>
+
+                      <div className="recurring-item-right">
+                        <strong className="expense-text">
+                          −{currency(Number(rec.amount))}
+                        </strong>
+
+                        <div className="transaction-actions">
+                          {confirmDeleteRecurringId === rec.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="tx-action-btn confirm-delete"
+                                onClick={() =>
+                                  void handleDeleteRecurringExpense(rec.id)
+                                }
+                                disabled={deletingRecurringId === rec.id}
+                              >
+                                {deletingRecurringId === rec.id
+                                  ? 'Excluindo...'
+                                  : 'Confirmar'}
+                              </button>
+                              <button
+                                type="button"
+                                className="tx-action-btn"
+                                onClick={() =>
+                                  setConfirmDeleteRecurringId(null)
+                                }
+                                disabled={deletingRecurringId === rec.id}
+                              >
+                                Não
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="tx-action-btn delete"
+                              onClick={() =>
+                                setConfirmDeleteRecurringId(rec.id)
+                              }
+                            >
+                              Excluir
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </article>
     </section>
   )
 }

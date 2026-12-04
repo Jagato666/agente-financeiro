@@ -18,6 +18,7 @@ import goalRoutes from "./modules/goals/goals.routes.js";
 import investmentRoutes from "./modules/investments/investments.routes.js";
 import historyRoutes from "./modules/history/history.routes.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
+import recurringRoutes from "./modules/recurring/recurring.routes.js";
 
 const app = express();
 
@@ -73,6 +74,9 @@ app.use("/api/history", historyRoutes);
 
 // Rotas do dashboard
 app.use("/api/dashboard", dashboardRoutes);
+
+// Rotas de despesas recorrentes
+app.use("/api/recurring-expenses", recurringRoutes);
 
 // Teste da API e do banco de dados
 app.get("/api/health", async (req, res) => {

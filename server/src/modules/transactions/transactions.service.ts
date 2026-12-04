@@ -1,8 +1,11 @@
 
 import { prisma } from "../../config/database.js";
+import { syncRecurringExpenses } from "../recurring/recurring.service.js";
 
 // Listar movimentações do usuário
 export async function getTransactions(userId: string) {
+  await syncRecurringExpenses(userId);
+
   return prisma.transaction.findMany({
     where: { userId },
     include: {
