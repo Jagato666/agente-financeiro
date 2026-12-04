@@ -1,0 +1,256 @@
+import { useEffect, useState } from 'react'
+import './Dashboard.css'
+
+type DashboardAccount = {
+  id: string
+  name: string
+  type: 'CHECKING' | 'SAVINGS' | 'CASH' | 'INVESTMENT'
+  isActive: boolean
+  balance: string
+  createdAt: string
+}
+
+type DashboardPayload = {
+  availableBalance: string
+  activeAccountsCount: number
+  accounts: DashboardAccount[]
+}
+
+type DashboardResponse = {
+  success: boolean
+  message?: string
+  dashboard?: DashboardPayload
+}
+
+const accountTypeLabels: Record<DashboardAccount['type'], string> = {
+  CHECKING: 'Conta corrente',
+  SAVINGS: 'Poupança',
+  CASH: 'Dinheiro',
+  INVESTMENT: 'Investimento',
+}
+
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(value)
+}
+
+export default function DashboardPage({
+  userName,
+  refreshKey,
+  onNavigate,
+}: {
+  userName: string
+  refreshKey: number
+  onNavigate: (page: string) => void
+}) {
+  const [data, setData] = useState<DashboardPayload | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    async function fetchDashboard() {
+      try {
+        setLoading(true)
+        setError('')
+
+        const response = await fetch('/api/dashboard', {
+          credentials: 'include',
+        })
+
+        const result = (await response.json()) as DashboardResponse
+
+        if (!response.ok || !result.success || !result.dashboard) {
+          throw new Error(
+            result.message || 'Não foi possível carregar os dados do dashboard.',
+          )
+        }
+
+        if (active) {
+          setData(result.dashboard)
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Erro ao carregar os dados financeiros.',
+          )
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void fetchDashboard()
+
+    return () => {
+      active = false
+    }
+  }, [refreshKey])
+
+  const availableBalanceNumber = Number(data?.availableBalance ?? 0)
+  const availableBalanceDisplay = loading
+    ? 'Carregando...'
+    : error
+      ? '—'
+      : formatCurrency(availableBalanceNumber)
+
+  const activeAccountsCount = data?.activeAccountsCount ?? 0
+  const accountsDescription = loading
+    ? 'Calculando saldo disponível...'
+    : activeAccountsCount === 0
+      ? 'Nenhuma conta ativa cadastrada'
+      : activeAccountsCount === 1
+        ? 'Disponível em 1 conta ativa'
+        : `Disponível em ${activeAccountsCount} contas ativas`
+
+  return (
+    <section className="dashboard">
+      <div className="welcome-section">
+        <div>
+          <p className="greeting">VISÃO GERAL</p>
+          <h1>Olá, {userName.split(' ')[0]}!</h1>
+          <p className="welcome-description">
+            Acompanhe suas finanças e tenha mais controle sobre seu dinheiro.
+          </p>
+        </div>
+
+        <div className="date-display">
+          <span>HOJE</span>
+          <strong>{new Date().toLocaleDateString('pt-BR')}</strong>
+        </div>
+      </div>
+
+      {error && <div className="auth-error">{error}</div>}
+
+      <section className="summary-grid">
+        <article className="summary-card">
+          <div className="card-heading">
+            <span>Saldo total disponível</span>
+            <span className="card-icon purple">R$</span>
+          </div>
+
+          <strong
+            className={`summary-value ${
+              !loading && !error && availableBalanceNumber < 0 ? 'negative' : ''
+            }`}
+          >
+            {availableBalanceDisplay}
+          </strong>
+          <span className="card-description">{accountsDescription}</span>
+        </article>
+
+        <article className="summary-card">
+          <div className="card-heading">
+            <span>Receitas do mês</span>
+            <span className="card-icon green">↗</span>
+          </div>
+
+          <strong className="summary-value">—</strong>
+          <span className="card-description">Total recebido no mês</span>
+        </article>
+
+        <article className="summary-card">
+          <div className="card-heading">
+            <span>Despesas do mês</span>
+            <span className="card-icon red">↘</span>
+          </div>
+
+          <strong className="summary-value">—</strong>
+          <span className="card-description">Total gasto no mês</span>
+        </article>
+
+        <article className="summary-card">
+          <div className="card-heading">
+            <span>Resultado mensal</span>
+            <span className="card-icon blue">◇</span>
+          </div>
+
+          <strong className="summary-value">—</strong>
+          <span className="card-description">Balanço do mês atual</span>
+        </article>
+      </section>
+
+      <section className="content-grid">
+        <article className="panel transactions-panel">
+          <div className="panel-header">
+            <div>
+              <h2>Últimas movimentações</h2>
+              <p>Suas últimas receitas e despesas</p>
+            </div>
+
+            <a
+              href="#movimentacoes"
+              onClick={(event) => {
+                event.preventDefault()
+                onNavigate('Movimentações')
+              }}
+            >
+              Ver todas
+            </a>
+          </div>
+
+          <div className="empty-state">
+            <div className="empty-icon">⇄</div>
+            <strong>Nenhuma movimentação por enquanto</strong>
+            <span>
+              Quando você registrar movimentações, elas aparecerão aqui.
+            </span>
+          </div>
+        </article>
+
+        <article className="panel accounts-panel">
+          <div className="panel-header">
+            <div>
+              <h2>Minhas contas</h2>
+              <p>Resumo das suas contas ativas</p>
+            </div>
+
+            <a
+              href="#contas"
+              onClick={(event) => {
+                event.preventDefault()
+                onNavigate('Contas')
+              }}
+            >
+              Ver todas
+            </a>
+          </div>
+
+          {loading ? (
+            <div className="simple-empty">Carregando contas...</div>
+          ) : !data || data.accounts.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-icon">▣</div>
+              <strong>Nenhuma conta cadastrada</strong>
+              <span>Cadastre uma conta para acompanhar seus saldos.</span>
+            </div>
+          ) : (
+            <div className="dashboard-account-list">
+              {data.accounts.slice(0, 4).map((account) => (
+                <div className="dashboard-account-item" key={account.id}>
+                  <div>
+                    <strong>{account.name}</strong>
+                    <span>{accountTypeLabels[account.type]}</span>
+                  </div>
+
+                  <strong>{formatCurrency(Number(account.balance))}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </article>
+      </section>
+
+      <footer className="footer">
+        Agente Financeiro · Controle suas finanças com inteligência.
+      </footer>
+    </section>
+  )
+}

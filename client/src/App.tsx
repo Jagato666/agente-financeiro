@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import './App.css'
 import './Auth.css'
 import './Accounts.css'
+import DashboardPage from './DashboardPage'
 import TransactionsPage from './TransactionsPage'
 
 type AuthUser = {
@@ -27,15 +28,6 @@ type Account = {
   createdAt: string
 }
 
-type Transaction = {
-  id: string
-  description: string
-  amount: string | number
-  type: 'INCOME' | 'EXPENSE'
-  status: 'PENDING' | 'PAID' | 'CANCELLED'
-  paidAt: string | null
-}
-
 type AccountsResponse = {
   success: boolean
   message?: string
@@ -46,19 +38,6 @@ type CreateAccountResponse = {
   success: boolean
   message?: string
   account?: Account
-}
-
-type TransactionsResponse = {
-  success: boolean
-  message?: string
-  transactions: Transaction[]
-}
-
-type DashboardData = {
-  totalBalance: number
-  monthlyIncome: number
-  monthlyExpense: number
-  accounts: Account[]
 }
 
 const menuItems = [
@@ -346,126 +325,6 @@ function Dashboard({
   const [activePage, setActivePage] = useState('Dashboard')
   const [refreshKey, setRefreshKey] = useState(0)
 
-  const [dashboardData, setDashboardData] = useState<DashboardData>({
-    totalBalance: 0,
-    monthlyIncome: 0,
-    monthlyExpense: 0,
-    accounts: [],
-  })
-
-  const [dashboardLoading, setDashboardLoading] = useState(true)
-  const [dashboardError, setDashboardError] = useState('')
-
-  // Buscar dados financeiros do usuário
-  useEffect(() => {
-    async function loadDashboard() {
-      try {
-        setDashboardLoading(true)
-        setDashboardError('')
-
-        const [accountsResponse, transactionsResponse] = await Promise.all([
-          fetch('/api/accounts', {
-            credentials: 'include',
-          }),
-          fetch('/api/transactions', {
-            credentials: 'include',
-          }),
-        ])
-
-        const accountsData =
-          (await accountsResponse.json()) as AccountsResponse
-
-        const transactionsData =
-          (await transactionsResponse.json()) as TransactionsResponse
-
-        if (!accountsResponse.ok || !accountsData.success) {
-          throw new Error(
-            accountsData.message || 'Não foi possível carregar as contas.',
-          )
-        }
-
-        if (!transactionsResponse.ok || !transactionsData.success) {
-          throw new Error(
-            transactionsData.message ||
-              'Não foi possível carregar as movimentações.',
-          )
-        }
-
-        const totalBalance = accountsData.accounts.reduce(
-          (total, account) => total + Number(account.balance || 0),
-          0,
-        )
-
-        const now = new Date()
-        const currentMonth = now.getMonth()
-        const currentYear = now.getFullYear()
-
-        let monthlyIncome = 0
-        let monthlyExpense = 0
-
-        for (const transaction of transactionsData.transactions) {
-          if (transaction.status !== 'PAID' || !transaction.paidAt) {
-            continue
-          }
-
-          const paymentDate = new Date(transaction.paidAt)
-
-          if (
-            paymentDate.getMonth() !== currentMonth ||
-            paymentDate.getFullYear() !== currentYear
-          ) {
-            continue
-          }
-
-          const amount = Number(transaction.amount || 0)
-
-          if (transaction.type === 'INCOME') {
-            monthlyIncome += amount
-          }
-
-          if (transaction.type === 'EXPENSE') {
-            monthlyExpense += amount
-          }
-        }
-
-        setDashboardData({
-          totalBalance,
-          monthlyIncome,
-          monthlyExpense,
-          accounts: accountsData.accounts,
-        })
-      } catch (err) {
-        setDashboardError(
-          err instanceof Error
-            ? err.message
-            : 'Erro ao carregar os dados financeiros.',
-        )
-      } finally {
-        setDashboardLoading(false)
-      }
-    }
-
-    void loadDashboard()
-  }, [refreshKey])
-
-  const totalBalance = dashboardLoading
-    ? 'Carregando...'
-    : dashboardError
-      ? '—'
-      : formatCurrency(dashboardData.totalBalance)
-
-  const monthlyIncome = dashboardLoading
-    ? 'Carregando...'
-    : dashboardError
-      ? '—'
-      : formatCurrency(dashboardData.monthlyIncome)
-
-  const monthlyExpense = dashboardLoading
-    ? 'Carregando...'
-    : dashboardError
-      ? '—'
-      : formatCurrency(dashboardData.monthlyExpense)
-
   function handleAccountCreated() {
     setRefreshKey((current) => current + 1)
   }
@@ -548,182 +407,11 @@ function Dashboard({
         </header>
 
         {activePage === 'Dashboard' ? (
-          <section className="dashboard">
-            <div className="welcome-section">
-              <div>
-                <p className="greeting">VISÃO GERAL</p>
-                <h1>Olá, {user.name.split(' ')[0]}!</h1>
-                <p className="welcome-description">
-                  Acompanhe suas finanças e tenha mais controle sobre seu dinheiro.
-                </p>
-              </div>
-
-              <div className="date-display">
-                <span>HOJE</span>
-                <strong>{new Date().toLocaleDateString('pt-BR')}</strong>
-              </div>
-            </div>
-
-            {dashboardError && (
-              <div className="auth-error">{dashboardError}</div>
-            )}
-
-            <section className="summary-grid">
-              <article className="summary-card">
-                <div className="card-heading">
-                  <span>Saldo total</span>
-                  <span className="card-icon purple">R$</span>
-                </div>
-
-                <strong className="summary-value">{totalBalance}</strong>
-                <span className="card-description">Saldo das suas contas</span>
-              </article>
-
-              <article className="summary-card">
-                <div className="card-heading">
-                  <span>Receitas do mês</span>
-                  <span className="card-icon green">↗</span>
-                </div>
-
-                <strong className="summary-value">{monthlyIncome}</strong>
-                <span className="card-description">Total recebido no mês</span>
-              </article>
-
-              <article className="summary-card">
-                <div className="card-heading">
-                  <span>Despesas do mês</span>
-                  <span className="card-icon red">↘</span>
-                </div>
-
-                <strong className="summary-value">{monthlyExpense}</strong>
-                <span className="card-description">Total gasto no mês</span>
-              </article>
-
-              <article className="summary-card">
-                <div className="card-heading">
-                  <span>Investimentos</span>
-                  <span className="card-icon blue">◇</span>
-                </div>
-
-                <strong className="summary-value">—</strong>
-                <span className="card-description">Patrimônio investido</span>
-              </article>
-            </section>
-
-            <section className="content-grid">
-              <article className="panel transactions-panel">
-                <div className="panel-header">
-                  <div>
-                    <h2>Movimentações recentes</h2>
-                    <p>Suas últimas receitas e despesas</p>
-                  </div>
-
-                  <a
-                    href="#movimentacoes"
-                    onClick={(event) => {
-                      event.preventDefault()
-                      setActivePage('Movimentações')
-                    }}
-                  >
-                    Ver todas
-                  </a>
-                </div>
-
-                <div className="empty-state">
-                  <div className="empty-icon">⇄</div>
-                  <strong>Nenhuma movimentação por enquanto</strong>
-                  <span>
-                    Quando você registrar movimentações, elas aparecerão aqui.
-                  </span>
-                </div>
-              </article>
-
-              <article className="panel accounts-panel">
-                <div className="panel-header">
-                  <div>
-                    <h2>Minhas contas</h2>
-                    <p>Resumo das suas contas bancárias</p>
-                  </div>
-
-                  <a
-                    href="#contas"
-                    onClick={(event) => {
-                      event.preventDefault()
-                      setActivePage('Contas')
-                    }}
-                  >
-                    Ver todas
-                  </a>
-                </div>
-
-                {dashboardLoading ? (
-                  <div className="simple-empty">Carregando contas...</div>
-                ) : dashboardData.accounts.length === 0 ? (
-                  <div className="empty-state">
-                    <div className="empty-icon">▣</div>
-                    <strong>Nenhuma conta cadastrada</strong>
-                    <span>
-                      Cadastre uma conta para acompanhar seus saldos.
-                    </span>
-                  </div>
-                ) : (
-                  <div className="dashboard-account-list">
-                    {dashboardData.accounts
-                      .filter((account) => account.isActive)
-                      .slice(0, 4)
-                      .map((account) => (
-                        <div className="dashboard-account-item" key={account.id}>
-                          <div>
-                            <strong>{account.name}</strong>
-                            <span>{accountTypeLabels[account.type]}</span>
-                          </div>
-
-                          <strong>
-                            {formatCurrency(Number(account.balance))}
-                          </strong>
-                        </div>
-                      ))}
-                  </div>
-                )}
-              </article>
-            </section>
-
-            <section className="bottom-grid">
-              <article className="panel">
-                <div className="panel-header">
-                  <div>
-                    <h2>Orçamentos</h2>
-                    <p>Acompanhe seus limites de gastos</p>
-                  </div>
-
-                  <a href="#orcamentos">Ver todos</a>
-                </div>
-
-                <div className="simple-empty">
-                  Seus orçamentos aparecerão aqui.
-                </div>
-              </article>
-
-              <article className="panel">
-                <div className="panel-header">
-                  <div>
-                    <h2>Metas financeiras</h2>
-                    <p>Acompanhe seu progresso</p>
-                  </div>
-
-                  <a href="#metas">Ver todas</a>
-                </div>
-
-                <div className="simple-empty">
-                  Suas metas aparecerão aqui.
-                </div>
-              </article>
-            </section>
-
-            <footer className="footer">
-              Agente Financeiro · Controle suas finanças com inteligência.
-            </footer>
-          </section>
+          <DashboardPage
+            userName={user.name}
+            refreshKey={refreshKey}
+            onNavigate={setActivePage}
+          />
         ) : activePage === 'Contas' ? (
           <AccountsPage onAccountCreated={handleAccountCreated} />
         ) : (

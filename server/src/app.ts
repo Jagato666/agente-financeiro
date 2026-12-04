@@ -17,6 +17,7 @@ import budgetRoutes from "./modules/budgets/budgets.routes.js";
 import goalRoutes from "./modules/goals/goals.routes.js";
 import investmentRoutes from "./modules/investments/investments.routes.js";
 import historyRoutes from "./modules/history/history.routes.js";
+import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 
 const app = express();
 
@@ -69,6 +70,9 @@ app.use("/api/investments", investmentRoutes);
 
 // Rotas de histórico
 app.use("/api/history", historyRoutes);
+
+// Rotas do dashboard
+app.use("/api/dashboard", dashboardRoutes);
 
 // Teste da API e do banco de dados
 app.get("/api/health", async (req, res) => {

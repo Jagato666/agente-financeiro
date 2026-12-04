@@ -1,0 +1,52 @@
+.dashboard-account-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+}
+
+.dashboard-account-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 2px;
+  border-bottom: 1px solid #292a35;
+}
+
+.dashboard-account-item:last-child {
+  border-bottom: none;
+}
+
+.dashboard-account-item div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dashboard-account-item div strong {
+  font-size: 13px;
+  color: #e8e9f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-account-item div span {
+  font-size: 11px;
+  color: #858797;
+}
+
+.dashboard-account-item > strong {
+  font-size: 13px;
+  color: #f0f0f5;
+  white-space: nowrap;
+}
+
+.summary-value.negative {
+  color: #f0808b;
+}
+
+.summary-value.positive {
+  color: #55d6a0;
+}
