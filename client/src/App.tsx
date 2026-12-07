@@ -435,6 +435,7 @@ function AccountsPage({
   const [saving, setSaving] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
 
   const [name, setName] = useState('')
   const [type, setType] = useState<Account['type']>('CHECKING')
@@ -560,6 +561,55 @@ function AccountsPage({
       )
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  async function handleToggleAccountStatus(account: Account) {
+    setTogglingId(account.id)
+    setError('')
+    setSuccess('')
+
+    const nextIsActive = !account.isActive
+
+    try {
+      const response = await fetch(`/api/accounts/${account.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          isActive: nextIsActive,
+        }),
+      })
+
+      const data = (await response.json()) as {
+        success: boolean
+        message?: string
+      }
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Não foi possível alterar o status da conta.',
+        )
+      }
+
+      setConfirmDeleteId(null)
+      setSuccess(
+        nextIsActive
+          ? 'Conta ativada com sucesso!'
+          : 'Conta desativada com sucesso!',
+      )
+      setReloadKey((current) => current + 1)
+      onAccountCreated()
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao alterar o status da conta.',
+      )
+    } finally {
+      setTogglingId(null)
     }
   }
 
@@ -703,6 +753,31 @@ function AccountsPage({
                     </span>
 
                     <div className="account-list-actions">
+                      {confirmDeleteId !== account.id && (
+                        <button
+                          type="button"
+                          className={`account-action-btn ${
+                            account.isActive ? 'deactivate' : 'activate'
+                          }`}
+                          onClick={() => void handleToggleAccountStatus(account)}
+                          disabled={
+                            togglingId === account.id ||
+                            deletingId === account.id
+                          }
+                          title={
+                            account.isActive
+                              ? 'Deixar conta inativa'
+                              : 'Reativar conta'
+                          }
+                        >
+                          {togglingId === account.id
+                            ? 'Salvando...'
+                            : account.isActive
+                              ? 'Desativar'
+                              : 'Ativar'}
+                        </button>
+                      )}
+
                       {confirmDeleteId === account.id ? (
                         <>
                           <button

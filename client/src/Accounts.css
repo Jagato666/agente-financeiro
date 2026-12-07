@@ -315,3 +315,20 @@
   background: #40242c;
   color: #f0808d;
 }
+
+.account-action-btn.activate {
+  border-color: #2f7d5d;
+  color: #55d6a0;
+  background: #172d25;
+}
+
+.account-action-btn.activate:hover {
+  border-color: #55d6a0;
+  background: #1e3d31;
+}
+
+.account-action-btn.deactivate:hover {
+  border-color: #e8c36c;
+  color: #e8c36c;
+  background: #2f291c;
+}
