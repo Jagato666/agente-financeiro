@@ -432,16 +432,15 @@ export default function DashboardPage({
 
   const svgWidth = 600
   const svgHeight = 160
-  const padX = 48
   const padTop = 20
   const padBottom = 18
 
   const patrimonyCoords = patrimonySeries.map((point, index) => {
-    const x =
-      patrimonySeries.length > 1
-        ? padX +
-          (index / (patrimonySeries.length - 1)) * (svgWidth - padX * 2)
-        : svgWidth / 2
+    const xPercent =
+      patrimonySeries.length > 0
+        ? ((index + 0.5) / patrimonySeries.length) * 100
+        : 50
+    const x = (xPercent / 100) * svgWidth
     const val = Number(point.totalPatrimony)
     const y =
       patrimonyRange === 0
@@ -449,8 +448,9 @@ export default function DashboardPage({
         : padTop +
           (1 - (val - minPatrimony) / patrimonyRange) *
             (svgHeight - padTop - padBottom)
+    const yPercent = (y / svgHeight) * 100
 
-    return { ...point, x, y, val }
+    return { ...point, x, y, xPercent, yPercent, val }
   })
 
   const patrimonyLinePath = patrimonyCoords
@@ -720,89 +720,89 @@ export default function DashboardPage({
           </div>
         ) : (
           <div className="patrimony-chart-wrapper">
-            <svg
-              className="patrimony-svg"
-              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-              preserveAspectRatio="none"
-            >
-              <defs>
-                <linearGradient
-                  id="patrimonyAreaGrad"
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
-                  <stop offset="0%" stopColor="#7569e8" stopOpacity="0.38" />
-                  <stop offset="100%" stopColor="#7569e8" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
+            <div className="patrimony-chart-stage">
+              <svg
+                className="patrimony-svg"
+                viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                preserveAspectRatio="none"
+              >
+                <defs>
+                  <linearGradient
+                    id="patrimonyAreaGrad"
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
+                    <stop offset="0%" stopColor="#7569e8" stopOpacity="0.38" />
+                    <stop offset="100%" stopColor="#7569e8" stopOpacity="0.0" />
+                  </linearGradient>
+                </defs>
 
-              <line
-                x1={padX}
-                y1={padTop}
-                x2={svgWidth - padX}
-                y2={padTop}
-                stroke="rgba(255,255,255,0.05)"
-                strokeDasharray="4 4"
-              />
-              <line
-                x1={padX}
-                y1={svgHeight / 2}
-                x2={svgWidth - padX}
-                y2={svgHeight / 2}
-                stroke="rgba(255,255,255,0.05)"
-                strokeDasharray="4 4"
-              />
-              <line
-                x1={padX}
-                y1={svgHeight - padBottom}
-                x2={svgWidth - padX}
-                y2={svgHeight - padBottom}
-                stroke="rgba(255,255,255,0.08)"
-              />
-
-              {patrimonyAreaPath && (
-                <path d={patrimonyAreaPath} fill="url(#patrimonyAreaGrad)" />
-              )}
-
-              {patrimonyLinePath && (
-                <path
-                  d={patrimonyLinePath}
-                  fill="none"
-                  stroke="#a69cff"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+                <line
+                  x1={0}
+                  y1={padTop}
+                  x2={svgWidth}
+                  y2={padTop}
+                  stroke="rgba(255,255,255,0.05)"
+                  strokeDasharray="4 4"
+                  vectorEffect="non-scaling-stroke"
                 />
-              )}
+                <line
+                  x1={0}
+                  y1={svgHeight / 2}
+                  x2={svgWidth}
+                  y2={svgHeight / 2}
+                  stroke="rgba(255,255,255,0.05)"
+                  strokeDasharray="4 4"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <line
+                  x1={0}
+                  y1={svgHeight - padBottom}
+                  x2={svgWidth}
+                  y2={svgHeight - padBottom}
+                  stroke="rgba(255,255,255,0.08)"
+                  vectorEffect="non-scaling-stroke"
+                />
+
+                {patrimonyAreaPath && (
+                  <path d={patrimonyAreaPath} fill="url(#patrimonyAreaGrad)" />
+                )}
+
+                {patrimonyLinePath && (
+                  <path
+                    d={patrimonyLinePath}
+                    fill="none"
+                    stroke="#a69cff"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
+              </svg>
 
               {patrimonyCoords.map((pt, index) => {
                 const isSelected = index === activePatrimonyIdx
 
                 return (
-                  <g
+                  <button
                     key={`${pt.year}-${pt.month}`}
-                    className={`patrimony-point-group ${isSelected ? 'selected' : ''}`}
+                    type="button"
+                    className={`patrimony-dot ${isSelected ? 'selected' : ''}`}
+                    style={{
+                      left: `${pt.xPercent}%`,
+                      top: `${pt.yPercent}%`,
+                    }}
                     onMouseEnter={() => setSelectedPatrimonyIndex(index)}
                     onClick={() => setSelectedPatrimonyIndex(index)}
-                  >
-                    <circle
-                      className="patrimony-point-circle"
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={isSelected ? 5.5 : 4}
-                      fill="#1b1c25"
-                      stroke="#a69cff"
-                      strokeWidth={isSelected ? 3 : 2}
-                    />
-                    <title>
-                      {`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
-                    </title>
-                  </g>
+                    title={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
+                    aria-label={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
+                  />
                 )
               })}
-            </svg>
+            </div>
 
             <div className="patrimony-axis-labels">
               {patrimonyCoords.map((pt, index) => (

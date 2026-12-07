@@ -638,24 +638,36 @@
   gap: 12px;
 }
 
-.patrimony-svg {
+.patrimony-chart-stage {
+  position: relative;
   width: 100%;
   height: 180px;
-  overflow: visible;
 }
 
-.patrimony-point-group {
+.patrimony-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.patrimony-dot {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2.5px solid #a69cff;
+  background: #1b1c25;
+  transform: translate(-50%, -50%);
   cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
-.patrimony-point-circle {
-  transition: r 0.15s ease, stroke-width 0.15s ease;
-}
-
-.patrimony-point-group:hover .patrimony-point-circle,
-.patrimony-point-group.selected .patrimony-point-circle {
-  r: 6;
-  stroke-width: 3;
+.patrimony-dot:hover,
+.patrimony-dot.selected {
+  transform: translate(-50%, -50%) scale(1.25);
+  border-color: #c2baff;
+  box-shadow: 0 0 0 4px rgba(166, 156, 255, 0.22);
 }
 
 .patrimony-axis-labels {

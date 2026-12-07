@@ -113,7 +113,9 @@
 
 .user-avatar {
   width: 36px;
+  min-width: 36px;
   height: 36px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: #292642;
   color: #a69cff;
@@ -125,6 +127,15 @@
 
 .user-info {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.user-info strong,
+.user-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-info strong {
