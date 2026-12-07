@@ -12,7 +12,7 @@ import {
   getAccounts,
   createAccount,
   updateAccount,
-  deactivateAccount
+  deleteAccount
 } from "./accounts.service.js";
 
 const router = Router();
@@ -112,7 +112,7 @@ router.patch("/:id", async (req: AuthRequest, res) => {
   }
 });
 
-// Desativar conta
+// Excluir conta
 router.delete("/:id", async (req: AuthRequest, res) => {
   try {
     const accountId = req.params.id;
@@ -124,12 +124,12 @@ router.delete("/:id", async (req: AuthRequest, res) => {
       });
     }
 
-    const deactivated = await deactivateAccount(
+    const deleted = await deleteAccount(
       req.userId!,
       accountId
     );
 
-    if (!deactivated) {
+    if (!deleted) {
       return res.status(404).json({
         success: false,
         message: "Conta não encontrada."
@@ -138,14 +138,14 @@ router.delete("/:id", async (req: AuthRequest, res) => {
 
     return res.json({
       success: true,
-      message: "Conta desativada com sucesso."
+      message: "Conta excluída com sucesso!"
     });
   } catch (error) {
-    console.error("Erro ao desativar conta:", error);
+    console.error("Erro ao excluir conta:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Erro ao desativar conta."
+      message: "Erro ao excluir conta."
     });
   }
 });

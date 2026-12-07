@@ -277,3 +277,41 @@
     width: 100%;
   }
 }
+
+.account-list-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.account-action-btn {
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid #353644;
+  background: #1d1e27;
+  color: #b5b7c7;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.account-action-btn:hover {
+  border-color: #7569e8;
+  color: #e8e9f0;
+}
+
+.account-action-btn.delete:hover {
+  border-color: #f0808d;
+  color: #f0808d;
+  background: #2f1f24;
+}
+
+.account-action-btn.confirm-delete {
+  border-color: #f0808d;
+  background: #40242c;
+  color: #f0808d;
+}

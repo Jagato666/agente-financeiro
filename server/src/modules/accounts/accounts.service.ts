@@ -192,3 +192,113 @@ export async function deactivateAccount(
     return true;
   });
 }
+
+// Excluir conta permanentemente (removendo lançamentos e vínculos associados)
+export async function deleteAccount(
+  userId: string,
+  accountId: string
+) {
+  return prisma.$transaction(async (tx) => {
+    const account = await tx.account.findFirst({
+      where: {
+        id: accountId,
+        userId
+      }
+    });
+
+    if (!account) {
+      return false;
+    }
+
+    const accountTransactions = await tx.transaction.findMany({
+      where: {
+        accountId: account.id,
+        userId
+      },
+      select: { id: true }
+    });
+    const txIds = accountTransactions.map((item) => item.id);
+
+    const accountTransfers = await tx.transfer.findMany({
+      where: {
+        userId,
+        OR: [
+          { fromAccountId: account.id },
+          { toAccountId: account.id }
+        ]
+      },
+      select: { id: true }
+    });
+    const transferIds = accountTransfers.map((item) => item.id);
+
+    const ledgerScope = [
+      { accountId: account.id },
+      ...(txIds.length > 0 ? [{ transactionId: { in: txIds } }] : []),
+      ...(transferIds.length > 0 ? [{ transferId: { in: transferIds } }] : [])
+    ];
+
+    await tx.ledgerEntry.updateMany({
+      where: {
+        userId,
+        reversesEntryId: { not: null },
+        OR: ledgerScope
+      },
+      data: {
+        reversesEntryId: null
+      }
+    });
+
+    await tx.ledgerEntry.deleteMany({
+      where: {
+        userId,
+        OR: ledgerScope
+      }
+    });
+
+    if (transferIds.length > 0) {
+      await tx.transfer.deleteMany({
+        where: {
+          id: { in: transferIds },
+          userId
+        }
+      });
+    }
+
+    if (txIds.length > 0) {
+      await tx.transaction.deleteMany({
+        where: {
+          id: { in: txIds },
+          userId
+        }
+      });
+    }
+
+    await tx.recurringExpense.deleteMany({
+      where: {
+        accountId: account.id,
+        userId
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "DELETE",
+        entityType: "ACCOUNT",
+        entityId: account.id,
+        userId,
+        details: {
+          name: account.name,
+          type: account.type
+        }
+      }
+    });
+
+    await tx.account.delete({
+      where: {
+        id: account.id
+      }
+    });
+
+    return true;
+  });
+}

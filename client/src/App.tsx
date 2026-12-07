@@ -430,8 +430,11 @@ function AccountsPage({
   onAccountCreated: () => void
 }) {
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [reloadKey, setReloadKey] = useState(0)
   const [loadingAccounts, setLoadingAccounts] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const [name, setName] = useState('')
   const [type, setType] = useState<Account['type']>('CHECKING')
@@ -440,36 +443,47 @@ function AccountsPage({
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  async function loadAccounts() {
-    try {
-      setLoadingAccounts(true)
-      setError('')
-
-      const response = await fetch('/api/accounts', {
-        credentials: 'include',
-      })
-
-      const data = (await response.json()) as AccountsResponse
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || 'Não foi possível carregar as contas.')
-      }
-
-      setAccounts(data.accounts)
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Erro ao carregar as contas.',
-      )
-    } finally {
-      setLoadingAccounts(false)
-    }
-  }
-
   useEffect(() => {
-    void loadAccounts()
-  }, [])
+    let active = true
+
+    async function fetchAccounts() {
+      try {
+        setLoadingAccounts(true)
+
+        const response = await fetch('/api/accounts', {
+          credentials: 'include',
+        })
+
+        const data = (await response.json()) as AccountsResponse
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || 'Não foi possível carregar as contas.')
+        }
+
+        if (active) {
+          setAccounts(data.accounts)
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Erro ao carregar as contas.',
+          )
+        }
+      } finally {
+        if (active) {
+          setLoadingAccounts(false)
+        }
+      }
+    }
+
+    void fetchAccounts()
+
+    return () => {
+      active = false
+    }
+  }, [reloadKey])
 
   async function handleCreateAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -503,7 +517,7 @@ function AccountsPage({
       setOpeningBalance('0')
       setSuccess(data.message || 'Conta criada com sucesso!')
 
-      await loadAccounts()
+      setReloadKey((current) => current + 1)
       onAccountCreated()
     } catch (err) {
       setError(
@@ -513,6 +527,39 @@ function AccountsPage({
       )
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleDeleteAccount(accountId: string) {
+    setDeletingId(accountId)
+    setError('')
+    setSuccess('')
+
+    try {
+      const response = await fetch(`/api/accounts/${accountId}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      const data = (await response.json()) as {
+        success: boolean
+        message?: string
+      }
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Não foi possível excluir a conta.')
+      }
+
+      setConfirmDeleteId(null)
+      setSuccess(data.message || 'Conta excluída com sucesso!')
+      setReloadKey((current) => current + 1)
+      onAccountCreated()
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Erro ao excluir a conta.',
+      )
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -654,6 +701,40 @@ function AccountsPage({
                     >
                       {account.isActive ? 'Ativa' : 'Inativa'}
                     </span>
+
+                    <div className="account-list-actions">
+                      {confirmDeleteId === account.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="account-action-btn confirm-delete"
+                            onClick={() => void handleDeleteAccount(account.id)}
+                            disabled={deletingId === account.id}
+                          >
+                            {deletingId === account.id
+                              ? 'Excluindo...'
+                              : 'Confirmar'}
+                          </button>
+                          <button
+                            type="button"
+                            className="account-action-btn"
+                            onClick={() => setConfirmDeleteId(null)}
+                            disabled={deletingId === account.id}
+                          >
+                            Não
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="account-action-btn delete"
+                          onClick={() => setConfirmDeleteId(account.id)}
+                          title="Excluir conta"
+                        >
+                          Excluir
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
