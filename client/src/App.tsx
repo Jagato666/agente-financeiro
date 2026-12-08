@@ -6,6 +6,7 @@ import './Accounts.css'
 import DashboardPage from './DashboardPage'
 import TransactionsPage from './TransactionsPage'
 import GoalsPage from './GoalsPage'
+import InvestmentsPage from './InvestmentsPage'
 
 type AuthUser = {
   id: string
@@ -356,7 +357,8 @@ function Dashboard({
                   item.label === 'Dashboard' ||
                   item.label === 'Contas' ||
                   item.label === 'Movimentações' ||
-                  item.label === 'Metas'
+                  item.label === 'Metas' ||
+                  item.label === 'Investimentos'
                 ) {
                   setActivePage(item.label)
                 }
@@ -405,7 +407,9 @@ function Dashboard({
                   ? 'Gerenciar contas'
                   : activePage === 'Metas'
                     ? 'Metas financeiras'
-                    : 'Controle financeiro'}
+                    : activePage === 'Investimentos'
+                      ? 'Carteira de investimentos'
+                      : 'Controle financeiro'}
             </span>
           </div>
         </header>
@@ -423,6 +427,8 @@ function Dashboard({
             onGoalChanged={handleAccountCreated}
             onNavigateToTransactions={() => setActivePage('Movimentações')}
           />
+        ) : activePage === 'Investimentos' ? (
+          <InvestmentsPage onInvestmentChanged={handleAccountCreated} />
         ) : (
           <TransactionsPage
             onTransactionCreated={handleAccountCreated}

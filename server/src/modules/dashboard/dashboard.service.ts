@@ -49,6 +49,7 @@ function calculateAssetInvestedUntil(
 ): Prisma.Decimal {
   let quantity = new Prisma.Decimal(0);
   let investedAmount = new Prisma.Decimal(0);
+  let yieldAmount = new Prisma.Decimal(0);
 
   for (const op of operations) {
     if (cutoffExclusive && op.operatedAt >= cutoffExclusive) {
@@ -67,17 +68,24 @@ function calculateAssetInvestedUntil(
         : investedAmount.dividedBy(quantity);
       const soldQuantity = new Prisma.Decimal(op.quantity);
       const costOfSold = averageCost.times(soldQuantity);
+      const saleRevenue = amount.minus(fees);
 
       quantity = quantity.minus(soldQuantity);
       investedAmount = investedAmount.minus(costOfSold);
+      yieldAmount = yieldAmount.plus(saleRevenue.minus(costOfSold));
+    } else if (op.type === "DIVIDEND") {
+      yieldAmount = yieldAmount.plus(amount.minus(fees));
     }
   }
 
   if (quantity.lessThanOrEqualTo(0)) {
-    return new Prisma.Decimal(0);
+    investedAmount = new Prisma.Decimal(0);
   }
 
-  return investedAmount;
+  return Prisma.Decimal.max(
+    investedAmount.plus(yieldAmount),
+    new Prisma.Decimal(0)
+  );
 }
 
 export async function getDashboardSummary(

@@ -14,6 +14,7 @@ export const DEFAULT_CATEGORIES: Array<{
   { name: "Contas e Serviços", type: "EXPENSE", color: "#06b6d4" },
   { name: "Educação", type: "EXPENSE", color: "#8b5cf6" },
   { name: "Impostos e Taxas", type: "EXPENSE", color: "#64748b" },
+  { name: "Investimentos", type: "EXPENSE", color: "#3b82f6" },
   { name: "Lazer", type: "EXPENSE", color: "#a855f7" },
   { name: "Metas", type: "EXPENSE", color: "#a69cff" },
   { name: "Moradia", type: "EXPENSE", color: "#ef4444" },
