@@ -597,6 +597,50 @@ export async function recordAssetYield(
   });
 }
 
+// Resetar rendimentos (remove operações de rendimento/dividendos do investimento)
+export async function resetAssetYield(
+  userId: string,
+  assetId: string
+) {
+  return prisma.$transaction(async (tx) => {
+    const asset = await tx.investmentAsset.findFirst({
+      where: {
+        id: assetId,
+        userId,
+        isActive: true
+      }
+    });
+
+    if (!asset) {
+      return null;
+    }
+
+    const result = await tx.investmentOperation.deleteMany({
+      where: {
+        assetId: asset.id,
+        type: "DIVIDEND"
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        action: "DELETE",
+        entityType: "INVESTMENT_OPERATION",
+        entityId: asset.id,
+        userId,
+        details: {
+          action: "RESET_YIELD",
+          assetId: asset.id,
+          assetName: asset.name,
+          removedOperations: result.count
+        }
+      }
+    });
+
+    return { removedOperations: result.count };
+  });
+}
+
 // Resgatar valor investido (opcionalmente creditando em uma conta escolhida)
 export async function redeemFromAsset(
   userId: string,

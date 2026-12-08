@@ -24,6 +24,7 @@ import {
   createOperation,
   investInAsset,
   recordAssetYield,
+  resetAssetYield,
   redeemFromAsset
 } from "./investments.service.js";
 
@@ -342,6 +343,42 @@ router.post("/:id/yield", async (req: AuthRequest, res) => {
     return res.status(500).json({
       success: false,
       message: "Erro ao registrar rendimento."
+    });
+  }
+});
+
+// Resetar rendimento do investimento
+router.delete("/:id/yield", async (req: AuthRequest, res) => {
+  try {
+    const assetId = req.params.id;
+
+    if (typeof assetId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "ID inválido."
+      });
+    }
+
+    const result = await resetAssetYield(req.userId!, assetId);
+
+    if (!result) {
+      return res.status(404).json({
+        success: false,
+        message: "Investimento não encontrado."
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Rendimento resetado com sucesso!",
+      removedOperations: result.removedOperations
+    });
+  } catch (error) {
+    console.error("Erro ao resetar rendimento:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Erro ao resetar rendimento."
     });
   }
 });

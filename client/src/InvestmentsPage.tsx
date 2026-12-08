@@ -131,9 +131,13 @@ export default function InvestmentsPage({
   const [submittingAction, setSubmittingAction] = useState(false)
   const [actionError, setActionError] = useState('')
 
-  // Confirmação de exclusão
+  // Confirmação de exclusão e reset de rendimento
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [confirmResetYieldId, setConfirmResetYieldId] = useState<string | null>(
+    null,
+  )
+  const [resettingYieldId, setResettingYieldId] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -275,6 +279,7 @@ export default function InvestmentsPage({
     setActionDescription('')
     setActionError('')
     setConfirmDeleteId(null)
+    setConfirmResetYieldId(null)
     setActionAccountId((cur) =>
       accounts.some((a) => a.id === cur) ? cur : accounts[0]?.id || '',
     )
@@ -372,6 +377,38 @@ export default function InvestmentsPage({
       )
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  async function handleResetYield(assetId: string) {
+    setResettingYieldId(assetId)
+    setError('')
+    setSuccess('')
+
+    try {
+      const response = await fetch(`/api/investments/${assetId}/yield`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      const data = (await response.json()) as ApiResponse<object>
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Não foi possível resetar o rendimento.',
+        )
+      }
+
+      setConfirmResetYieldId(null)
+      setSuccess(data.message || 'Rendimento resetado com sucesso!')
+      setReloadKey((c) => c + 1)
+      onInvestmentChanged()
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Erro ao resetar rendimento.',
+      )
+    } finally {
+      setResettingYieldId(null)
     }
   }
 
@@ -1080,6 +1117,42 @@ export default function InvestmentsPage({
                       >
                         + Rendimento
                       </button>
+
+                      {Number(asset.dividends) > 0 &&
+                        (confirmResetYieldId === asset.id ? (
+                          <>
+                            <button
+                              type="button"
+                              className="goal-btn confirm-delete"
+                              onClick={() => void handleResetYield(asset.id)}
+                              disabled={resettingYieldId === asset.id}
+                            >
+                              {resettingYieldId === asset.id
+                                ? 'Resetando...'
+                                : 'Confirmar reset'}
+                            </button>
+                            <button
+                              type="button"
+                              className="goal-btn"
+                              onClick={() => setConfirmResetYieldId(null)}
+                              disabled={resettingYieldId === asset.id}
+                            >
+                              Não
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="goal-btn delete"
+                            onClick={() => {
+                              setConfirmResetYieldId(asset.id)
+                              setConfirmDeleteId(null)
+                            }}
+                            title="Zerar rendimentos lançados neste investimento"
+                          >
+                            Resetar rendimento
+                          </button>
+                        ))}
 
                       <button
                         type="button"
