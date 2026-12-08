@@ -343,3 +343,36 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+.account-action-btn.rename:hover {
+  border-color: #7569e8;
+  color: #c2baff;
+  background: #24213d;
+}
+
+.account-rename-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 240px;
+}
+
+.account-rename-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border: 1px solid #7569e8;
+  border-radius: 6px;
+  background: #15161d;
+  color: #f0f0f5;
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.account-rename-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

@@ -452,6 +452,9 @@ function AccountsPage({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [savingRenameId, setSavingRenameId] = useState<string | null>(null)
 
   const [name, setName] = useState('')
   const [type, setType] = useState<Account['type']>('CHECKING')
@@ -611,6 +614,7 @@ function AccountsPage({
       }
 
       setConfirmDeleteId(null)
+      setRenamingId(null)
       setSuccess(
         nextIsActive
           ? 'Conta ativada com sucesso!'
@@ -626,6 +630,75 @@ function AccountsPage({
       )
     } finally {
       setTogglingId(null)
+    }
+  }
+
+  function handleStartRename(account: Account) {
+    setConfirmDeleteId(null)
+    setError('')
+    setSuccess('')
+    setRenamingId(account.id)
+    setRenameValue(account.name)
+  }
+
+  function handleCancelRename() {
+    setRenamingId(null)
+    setRenameValue('')
+  }
+
+  async function handleSaveRename(
+    event: FormEvent<HTMLFormElement>,
+    account: Account,
+  ) {
+    event.preventDefault()
+
+    const trimmed = renameValue.trim()
+    if (trimmed.length < 2) {
+      setError('O nome da conta deve ter pelo menos 2 caracteres.')
+      return
+    }
+
+    if (trimmed === account.name) {
+      handleCancelRename()
+      return
+    }
+
+    setSavingRenameId(account.id)
+    setError('')
+    setSuccess('')
+
+    try {
+      const response = await fetch(`/api/accounts/${account.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: trimmed,
+        }),
+      })
+
+      const data = (await response.json()) as {
+        success: boolean
+        message?: string
+      }
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Não foi possível renomear a conta.')
+      }
+
+      setRenamingId(null)
+      setRenameValue('')
+      setSuccess('Conta renomeada com sucesso!')
+      setReloadKey((current) => current + 1)
+      onAccountCreated()
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Erro ao renomear a conta.',
+      )
+    } finally {
+      setSavingRenameId(null)
     }
   }
 
@@ -750,8 +823,58 @@ function AccountsPage({
                   <div className="account-list-icon">▣</div>
 
                   <div className="account-list-info">
-                    <strong>{account.name}</strong>
-                    <span>{accountTypeLabels[account.type]}</span>
+                    {renamingId === account.id && !account.isProtected ? (
+                      <form
+                        className="account-rename-form"
+                        onSubmit={(event) =>
+                          void handleSaveRename(event, account)
+                        }
+                      >
+                        <input
+                          type="text"
+                          className="account-rename-input"
+                          value={renameValue}
+                          onChange={(event) =>
+                            setRenameValue(event.target.value)
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                              handleCancelRename()
+                            }
+                          }}
+                          minLength={2}
+                          maxLength={60}
+                          required
+                          autoFocus
+                          disabled={savingRenameId === account.id}
+                          aria-label="Novo nome da conta"
+                        />
+                        <div className="account-rename-actions">
+                          <button
+                            type="submit"
+                            className="account-action-btn activate"
+                            disabled={savingRenameId === account.id}
+                          >
+                            {savingRenameId === account.id
+                              ? 'Salvando...'
+                              : 'Salvar'}
+                          </button>
+                          <button
+                            type="button"
+                            className="account-action-btn"
+                            onClick={handleCancelRename}
+                            disabled={savingRenameId === account.id}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <strong>{account.name}</strong>
+                        <span>{accountTypeLabels[account.type]}</span>
+                      </>
+                    )}
                   </div>
 
                   <div className="account-list-balance">
@@ -778,6 +901,23 @@ function AccountsPage({
                         </span>
                       ) : (
                         <>
+                          {confirmDeleteId !== account.id &&
+                            renamingId !== account.id && (
+                              <button
+                                type="button"
+                                className="account-action-btn rename"
+                                onClick={() => handleStartRename(account)}
+                                disabled={
+                                  togglingId === account.id ||
+                                  deletingId === account.id ||
+                                  savingRenameId === account.id
+                                }
+                                title="Renomear conta"
+                              >
+                                Renomear
+                              </button>
+                            )}
+
                           {confirmDeleteId !== account.id && (
                             <button
                               type="button"
@@ -789,7 +929,8 @@ function AccountsPage({
                               }
                               disabled={
                                 togglingId === account.id ||
-                                deletingId === account.id
+                                deletingId === account.id ||
+                                savingRenameId === account.id
                               }
                               title={
                                 account.isActive

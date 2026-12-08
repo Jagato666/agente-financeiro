@@ -4,6 +4,7 @@ import path from "node:path";
 import { prisma } from "../../config/database.js";
 import { syncRecurringExpenses } from "../recurring/recurring.service.js";
 import { recalculateGoalProgress } from "../goals/goals.service.js";
+import { isProtectedInvestmentsAccount } from "../accounts/accounts.service.js";
 
 const RECEIPTS_DIR = path.resolve(process.cwd(), "uploads", "receipts");
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -87,11 +88,19 @@ export async function getTransactions(
     }
   });
 
+  const mappedTransactions = transactions.map((tx) => ({
+    ...tx,
+    account: {
+      ...tx.account,
+      isProtected: isProtectedInvestmentsAccount(tx.account)
+    }
+  }));
+
   if (!filters?.startDate && !filters?.endDate) {
-    return transactions;
+    return mappedTransactions;
   }
 
-  return transactions.filter((tx) => {
+  return mappedTransactions.filter((tx) => {
     const referenceDate = tx.paidAt ?? tx.dueDate ?? tx.createdAt;
     const dateKey = referenceDate.toISOString().slice(0, 10);
 
@@ -221,6 +230,12 @@ export async function updateTransaction(
         userId
       },
       include: {
+        account: {
+          select: {
+            name: true,
+            type: true
+          }
+        },
         ledgerEntries: {
           where: {
             reversedBy: null,
@@ -232,6 +247,12 @@ export async function updateTransaction(
 
     if (!existing) {
       return null;
+    }
+
+    if (isProtectedInvestmentsAccount(existing.account)) {
+      throw new Error(
+        "Movimentações da conta Investimentos só podem ser alteradas pela aba Investimentos."
+      );
     }
 
     if (existing.status === "CANCELLED") {
@@ -249,6 +270,12 @@ export async function updateTransaction(
 
       if (!account) {
         throw new Error("Conta não encontrada ou inativa.");
+      }
+
+      if (isProtectedInvestmentsAccount(account)) {
+        throw new Error(
+          "A conta Investimentos é gerenciada automaticamente pela aba Investimentos."
+        );
       }
     }
 
@@ -548,11 +575,25 @@ export async function deleteTransaction(
       where: {
         id: transactionId,
         userId
+      },
+      include: {
+        account: {
+          select: {
+            name: true,
+            type: true
+          }
+        }
       }
     });
 
     if (!existing) {
       return false;
+    }
+
+    if (isProtectedInvestmentsAccount(existing.account)) {
+      throw new Error(
+        "Movimentações da conta Investimentos só podem ser excluídas pela aba Investimentos."
+      );
     }
 
     // Remover vínculo de estorno entre lançamentos antes de apagá-los

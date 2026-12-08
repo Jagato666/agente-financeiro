@@ -35,6 +35,7 @@ type Transaction = {
     id: string
     name: string
     type: string
+    isProtected?: boolean
   }
   category: {
     id: string
@@ -1286,67 +1287,78 @@ export default function TransactionsPage({
                         </label>
                       )}
 
-                      {transaction.status === 'PENDING' &&
-                        payingId !== transaction.id && (
-                          <button
-                            type="button"
-                            className="tx-action-btn pay"
-                            onClick={() => {
-                              setPayingId(transaction.id)
-                              setInlinePayDate(getTodayInputDate())
-                              setConfirmDeleteId(null)
-                            }}
-                            title="Definir data de pagamento e confirmar"
-                          >
-                            {transaction.type === 'INCOME'
-                              ? 'Receber'
-                              : 'Pagar'}
-                          </button>
-                        )}
-
-                      {transaction.status !== 'CANCELLED' && (
-                        <button
-                          type="button"
-                          className="tx-action-btn"
-                          onClick={() => handleStartEdit(transaction)}
-                          title="Editar movimentação"
+                      {transaction.account.isProtected ? (
+                        <span
+                          className="account-protected-badge"
+                          title="Gerenciado automaticamente pela aba Investimentos"
                         >
-                          Editar
-                        </button>
-                      )}
-
-                      {confirmDeleteId === transaction.id ? (
-                        <>
-                          <button
-                            type="button"
-                            className="tx-action-btn confirm-delete"
-                            onClick={() =>
-                              void handleDeleteTransaction(transaction.id)
-                            }
-                            disabled={deletingId === transaction.id}
-                          >
-                            {deletingId === transaction.id
-                              ? 'Excluindo...'
-                              : 'Confirmar'}
-                          </button>
-                          <button
-                            type="button"
-                            className="tx-action-btn"
-                            onClick={() => setConfirmDeleteId(null)}
-                            disabled={deletingId === transaction.id}
-                          >
-                            Não
-                          </button>
-                        </>
+                          Via Investimentos
+                        </span>
                       ) : (
-                        <button
-                          type="button"
-                          className="tx-action-btn delete"
-                          onClick={() => setConfirmDeleteId(transaction.id)}
-                          title="Excluir movimentação"
-                        >
-                          Excluir
-                        </button>
+                        <>
+                          {transaction.status === 'PENDING' &&
+                            payingId !== transaction.id && (
+                              <button
+                                type="button"
+                                className="tx-action-btn pay"
+                                onClick={() => {
+                                  setPayingId(transaction.id)
+                                  setInlinePayDate(getTodayInputDate())
+                                  setConfirmDeleteId(null)
+                                }}
+                                title="Definir data de pagamento e confirmar"
+                              >
+                                {transaction.type === 'INCOME'
+                                  ? 'Receber'
+                                  : 'Pagar'}
+                              </button>
+                            )}
+
+                          {transaction.status !== 'CANCELLED' && (
+                            <button
+                              type="button"
+                              className="tx-action-btn"
+                              onClick={() => handleStartEdit(transaction)}
+                              title="Editar movimentação"
+                            >
+                              Editar
+                            </button>
+                          )}
+
+                          {confirmDeleteId === transaction.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="tx-action-btn confirm-delete"
+                                onClick={() =>
+                                  void handleDeleteTransaction(transaction.id)
+                                }
+                                disabled={deletingId === transaction.id}
+                              >
+                                {deletingId === transaction.id
+                                  ? 'Excluindo...'
+                                  : 'Confirmar'}
+                              </button>
+                              <button
+                                type="button"
+                                className="tx-action-btn"
+                                onClick={() => setConfirmDeleteId(null)}
+                                disabled={deletingId === transaction.id}
+                              >
+                                Não
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="tx-action-btn delete"
+                              onClick={() => setConfirmDeleteId(transaction.id)}
+                              title="Excluir movimentação"
+                            >
+                              Excluir
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
 
