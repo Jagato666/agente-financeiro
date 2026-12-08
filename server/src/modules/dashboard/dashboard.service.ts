@@ -82,7 +82,8 @@ function calculateAssetInvestedUntil(
 
 export async function getDashboardSummary(
   userId: string,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  periodMonths: 6 | 12 | 36 = 6
 ) {
   const currentYear = referenceDate.getFullYear();
   const currentMonth = referenceDate.getMonth();
@@ -200,24 +201,28 @@ export async function getDashboardSummary(
   let previousMonthIncome = new Prisma.Decimal(0);
   let previousMonthExpense = new Prisma.Decimal(0);
 
-  const monthlyBuckets = Array.from({ length: 6 }, (_, index) => {
-    const offset = index - 5;
+  const monthlyBuckets = Array.from({ length: periodMonths }, (_, index) => {
+    const offset = index - (periodMonths - 1);
     const start = new Date(currentYear, currentMonth + offset, 1, 0, 0, 0, 0);
     const end = new Date(currentYear, currentMonth + offset + 1, 1, 0, 0, 0, 0);
+    const shortMonth = MONTH_SHORT_NAMES[start.getMonth()];
+    const shortYear = String(start.getFullYear()).slice(-2);
 
     return {
       month: start.getMonth() + 1,
       year: start.getFullYear(),
-      label: MONTH_SHORT_NAMES[start.getMonth()],
+      label: periodMonths > 6 ? `${shortMonth}/${shortYear}` : shortMonth,
       fullLabel: formatMonthLabel(start),
       start,
       end,
+      isPreviousMonth: index === periodMonths - 2,
+      hasTransactionActivity: false,
       income: new Prisma.Decimal(0),
       expense: new Prisma.Decimal(0)
     };
   });
 
-  const sixMonthsStart = monthlyBuckets[0].start;
+  const periodStart = monthlyBuckets[0].start;
   const categoryExpensesMap = new Map<
     string,
     {
@@ -232,12 +237,13 @@ export async function getDashboardSummary(
     if (tx.status === "PAID") {
       const effectiveDate = tx.paidAt ?? tx.createdAt;
 
-      if (effectiveDate >= sixMonthsStart && effectiveDate < startOfNextMonth) {
+      if (effectiveDate >= periodStart && effectiveDate < startOfNextMonth) {
         const bucket = monthlyBuckets.find(
           (item) => effectiveDate >= item.start && effectiveDate < item.end
         );
 
         if (bucket) {
+          bucket.hasTransactionActivity = true;
           if (tx.type === "INCOME") {
             bucket.income = bucket.income.plus(tx.amount);
           } else if (tx.type === "EXPENSE") {
@@ -335,15 +341,17 @@ export async function getDashboardSummary(
     )
   };
 
-  const incomeVsExpenseChart = monthlyBuckets.map((bucket) => ({
-    month: bucket.month,
-    year: bucket.year,
-    label: bucket.label,
-    fullLabel: bucket.fullLabel,
-    income: bucket.income.toFixed(2),
-    expense: bucket.expense.toFixed(2),
-    result: bucket.income.minus(bucket.expense).toFixed(2)
-  }));
+  const incomeVsExpenseChart = monthlyBuckets
+    .filter((bucket) => bucket.hasTransactionActivity || bucket.isPreviousMonth)
+    .map((bucket) => ({
+      month: bucket.month,
+      year: bucket.year,
+      label: bucket.label,
+      fullLabel: bucket.fullLabel,
+      income: bucket.income.toFixed(2),
+      expense: bucket.expense.toFixed(2),
+      result: bucket.income.minus(bucket.expense).toFixed(2)
+    }));
 
   const expensesByCategory = Array.from(categoryExpensesMap.values())
     .sort((a, b) => b.amount.comparedTo(a.amount))
@@ -447,11 +455,15 @@ export async function getDashboardSummary(
     );
   }
 
-  const patrimonyPoints = monthlyBuckets.map((bucket) => {
+  const allPatrimonyPoints = monthlyBuckets.map((bucket) => {
     let bucketAccountsBalance = new Prisma.Decimal(0);
+    let hasPatrimonyActivity = bucket.hasTransactionActivity;
 
     for (const account of activeAccountRecords) {
       for (const entry of account.ledgerEntries) {
+        if (entry.occurredAt >= bucket.start && entry.occurredAt < bucket.end) {
+          hasPatrimonyActivity = true;
+        }
         if (entry.occurredAt < bucket.end) {
           if (entry.type === "CREDIT") {
             bucketAccountsBalance = bucketAccountsBalance.plus(entry.amount);
@@ -464,6 +476,13 @@ export async function getDashboardSummary(
 
     let bucketInvestedBalance = new Prisma.Decimal(0);
     for (const asset of investmentAssets) {
+      if (
+        asset.operations.some(
+          (op) => op.operatedAt >= bucket.start && op.operatedAt < bucket.end
+        )
+      ) {
+        hasPatrimonyActivity = true;
+      }
       bucketInvestedBalance = bucketInvestedBalance.plus(
         calculateAssetInvestedUntil(asset.operations, bucket.end)
       );
@@ -479,9 +498,14 @@ export async function getDashboardSummary(
       accountsBalance: bucketAccountsBalance.toFixed(2),
       investedBalance: bucketInvestedBalance.toFixed(2),
       totalPatrimony: totalPatrimony.toFixed(2),
-      totalDecimal: totalPatrimony
+      totalDecimal: totalPatrimony,
+      includeInSeries: hasPatrimonyActivity || bucket.isPreviousMonth
     };
   });
+
+  const patrimonyPoints = allPatrimonyPoints.filter(
+    (point) => point.includeInSeries
+  );
 
   const currentTotalPatrimony = availableBalance.plus(currentInvestedBalance);
   const firstBucketPatrimony =
@@ -497,10 +521,13 @@ export async function getDashboardSummary(
       currentTotalPatrimony,
       firstBucketPatrimony
     ),
-    series: patrimonyPoints.map(({ totalDecimal: _ignored, ...point }) => point)
+    series: patrimonyPoints.map(
+      ({ totalDecimal: _ignored, includeInSeries: _inc, ...point }) => point
+    )
   };
 
   return {
+    periodMonths,
     availableBalance: availableBalance.toFixed(2),
     activeAccountsCount: activeAccounts.length,
     monthlyIncome: monthlyIncome.toFixed(2),

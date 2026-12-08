@@ -9,7 +9,15 @@ router.use(requireAuth);
 // Resumo completo do Dashboard
 router.get("/", async (req: AuthRequest, res) => {
   try {
-    const dashboard = await getDashboardSummary(req.userId!);
+    const rawMonths = Number(req.query.months);
+    const periodMonths: 6 | 12 | 36 =
+      rawMonths === 12 ? 12 : rawMonths === 36 ? 36 : 6;
+
+    const dashboard = await getDashboardSummary(
+      req.userId!,
+      new Date(),
+      periodMonths
+    );
 
     return res.json({
       success: true,

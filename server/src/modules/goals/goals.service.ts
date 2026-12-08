@@ -18,6 +18,30 @@ const goalTransactionsInclude = {
   }
 };
 
+// Garantir que exista a categoria "Metas" para o usuário no tipo informado
+async function ensureGoalCategory(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  type: "INCOME" | "EXPENSE"
+) {
+  return tx.category.upsert({
+    where: {
+      userId_name_type: {
+        userId,
+        name: "Metas",
+        type
+      }
+    },
+    update: {},
+    create: {
+      userId,
+      name: "Metas",
+      type,
+      color: type === "EXPENSE" ? "#a69cff" : "#14b8a6"
+    }
+  });
+}
+
 // Recalcular o saldo acumulado de uma meta a partir das movimentações pagas vinculadas
 export async function recalculateGoalProgress(
   tx: Prisma.TransactionClient,
@@ -373,6 +397,8 @@ export async function contributeToGoal(
         ? data.description.trim()
         : `Aporte na meta: ${goal.name}`;
 
+    const goalCategory = await ensureGoalCategory(tx, userId, "EXPENSE");
+
     const transaction = await tx.transaction.create({
       data: {
         description: txDescription,
@@ -382,6 +408,7 @@ export async function contributeToGoal(
         paidAt: effectiveDate,
         userId,
         accountId: account.id,
+        categoryId: goalCategory.id,
         goalId: goal.id
       }
     });
@@ -479,6 +506,8 @@ export async function withdrawFromGoal(
         ? data.description.trim()
         : `Resgate da meta: ${goal.name}`;
 
+    const goalCategory = await ensureGoalCategory(tx, userId, "INCOME");
+
     const transaction = await tx.transaction.create({
       data: {
         description: txDescription,
@@ -488,6 +517,7 @@ export async function withdrawFromGoal(
         paidAt: effectiveDate,
         userId,
         accountId: account.id,
+        categoryId: goalCategory.id,
         goalId: goal.id
       }
     });

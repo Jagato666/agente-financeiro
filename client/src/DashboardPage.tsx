@@ -101,6 +101,7 @@ type PatrimonyEvolution = {
 }
 
 type DashboardPayload = {
+  periodMonths?: 6 | 12 | 36
   availableBalance: string
   activeAccountsCount: number
   monthlyIncome: string
@@ -239,10 +240,27 @@ export default function DashboardPage({
   const [data, setData] = useState<DashboardPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [periodMonths, setPeriodMonths] = useState<6 | 12 | 36>(6)
   const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null)
   const [selectedPatrimonyIndex, setSelectedPatrimonyIndex] = useState<
     number | null
   >(null)
+
+  function handleChangePeriod(nextMonths: 6 | 12 | 36) {
+    setPeriodMonths(nextMonths)
+    setSelectedBarIndex(null)
+    setSelectedPatrimonyIndex(null)
+  }
+
+  const periodLabel =
+    periodMonths === 6
+      ? 'últimos 6 meses'
+      : periodMonths === 12
+        ? 'últimos 12 meses'
+        : 'últimos 3 anos'
+
+  const periodShortTag =
+    periodMonths === 6 ? '6m' : periodMonths === 12 ? '12m' : '3a'
 
   useEffect(() => {
     let active = true
@@ -252,7 +270,7 @@ export default function DashboardPage({
         setLoading(true)
         setError('')
 
-        const response = await fetch('/api/dashboard', {
+        const response = await fetch(`/api/dashboard?months=${periodMonths}`, {
           credentials: 'include',
         })
 
@@ -287,7 +305,7 @@ export default function DashboardPage({
     return () => {
       active = false
     }
-  }, [refreshKey])
+  }, [refreshKey, periodMonths])
 
   const availableBalanceNumber = Number(data?.availableBalance ?? 0)
   const availableBalanceDisplay = loading
@@ -453,12 +471,15 @@ export default function DashboardPage({
     return { ...point, x, y, xPercent, yPercent, val }
   })
 
-  const patrimonyLinePath = patrimonyCoords
-    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
-    .join(' ')
+  const patrimonyLinePath =
+    patrimonyCoords.length > 1
+      ? patrimonyCoords
+          .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
+          .join(' ')
+      : ''
 
   const patrimonyAreaPath =
-    patrimonyCoords.length > 0
+    patrimonyCoords.length > 1
       ? `${patrimonyLinePath} L ${patrimonyCoords[patrimonyCoords.length - 1].x} ${svgHeight - 4} L ${patrimonyCoords[0].x} ${svgHeight - 4} Z`
       : ''
 
@@ -678,14 +699,35 @@ export default function DashboardPage({
         <div className="panel-header">
           <div>
             <h2>Evolução patrimonial</h2>
-            <p>Trajetória do seu patrimônio (contas ativas + investimentos) nos últimos 6 meses</p>
+            <p>
+              Trajetória do seu patrimônio (contas ativas + investimentos) nos{' '}
+              {periodLabel} (meses com movimentações)
+            </p>
           </div>
 
-          {patrimony && !loading && (
-            <div className="patrimony-summary-right">
-              <strong className="patrimony-total-value">
-                {formatCurrency(Number(patrimony.currentPatrimony))}
-              </strong>
+          <div className="patrimony-summary-right">
+            <div className="chart-header-controls">
+              <select
+                className="chart-period-select"
+                value={periodMonths}
+                onChange={(event) =>
+                  handleChangePeriod(Number(event.target.value) as 6 | 12 | 36)
+                }
+                aria-label="Período da evolução patrimonial"
+              >
+                <option value={6}>Últimos 6 meses</option>
+                <option value={12}>Últimos 12 meses</option>
+                <option value={36}>Últimos 3 anos</option>
+              </select>
+
+              {patrimony && !loading && (
+                <strong className="patrimony-total-value">
+                  {formatCurrency(Number(patrimony.currentPatrimony))}
+                </strong>
+              )}
+            </div>
+
+            {patrimony && !loading && (
               <div className="patrimony-pills">
                 <span>
                   Contas: {formatCurrency(Number(patrimony.accountsBalance))}
@@ -697,12 +739,12 @@ export default function DashboardPage({
                 </span>
                 {patrimonyBadge && (
                   <span className={`comparison-badge ${patrimonyBadge.tone}`}>
-                    {patrimonyBadge.text} (6m)
+                    {patrimonyBadge.text} ({periodShortTag})
                   </span>
                 )}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {loading ? (
@@ -720,101 +762,117 @@ export default function DashboardPage({
           </div>
         ) : (
           <div className="patrimony-chart-wrapper">
-            <div className="patrimony-chart-stage">
-              <svg
-                className="patrimony-svg"
-                viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-                preserveAspectRatio="none"
+            <div className="chart-scroll-x">
+              <div
+                style={{
+                  minWidth:
+                    patrimonyCoords.length > 10
+                      ? `${patrimonyCoords.length * 64}px`
+                      : undefined,
+                }}
               >
-                <defs>
-                  <linearGradient
-                    id="patrimonyAreaGrad"
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
+                <div className="patrimony-chart-stage">
+                  <svg
+                    className="patrimony-svg"
+                    viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                    preserveAspectRatio="none"
                   >
-                    <stop offset="0%" stopColor="#7569e8" stopOpacity="0.38" />
-                    <stop offset="100%" stopColor="#7569e8" stopOpacity="0.0" />
-                  </linearGradient>
-                </defs>
+                    <defs>
+                      <linearGradient
+                        id="patrimonyAreaGrad"
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="1"
+                      >
+                        <stop offset="0%" stopColor="#7569e8" stopOpacity="0.38" />
+                        <stop offset="100%" stopColor="#7569e8" stopOpacity="0.0" />
+                      </linearGradient>
+                    </defs>
 
-                <line
-                  x1={0}
-                  y1={padTop}
-                  x2={svgWidth}
-                  y2={padTop}
-                  stroke="rgba(255,255,255,0.05)"
-                  strokeDasharray="4 4"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <line
-                  x1={0}
-                  y1={svgHeight / 2}
-                  x2={svgWidth}
-                  y2={svgHeight / 2}
-                  stroke="rgba(255,255,255,0.05)"
-                  strokeDasharray="4 4"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <line
-                  x1={0}
-                  y1={svgHeight - padBottom}
-                  x2={svgWidth}
-                  y2={svgHeight - padBottom}
-                  stroke="rgba(255,255,255,0.08)"
-                  vectorEffect="non-scaling-stroke"
-                />
+                    <line
+                      x1={0}
+                      y1={padTop}
+                      x2={svgWidth}
+                      y2={padTop}
+                      stroke="rgba(255,255,255,0.05)"
+                      strokeDasharray="4 4"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <line
+                      x1={0}
+                      y1={svgHeight / 2}
+                      x2={svgWidth}
+                      y2={svgHeight / 2}
+                      stroke="rgba(255,255,255,0.05)"
+                      strokeDasharray="4 4"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <line
+                      x1={0}
+                      y1={svgHeight - padBottom}
+                      x2={svgWidth}
+                      y2={svgHeight - padBottom}
+                      stroke="rgba(255,255,255,0.08)"
+                      vectorEffect="non-scaling-stroke"
+                    />
 
-                {patrimonyAreaPath && (
-                  <path d={patrimonyAreaPath} fill="url(#patrimonyAreaGrad)" />
-                )}
+                    {patrimonyAreaPath && (
+                      <path d={patrimonyAreaPath} fill="url(#patrimonyAreaGrad)" />
+                    )}
 
-                {patrimonyLinePath && (
-                  <path
-                    d={patrimonyLinePath}
-                    fill="none"
-                    stroke="#a69cff"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                )}
-              </svg>
+                    {patrimonyLinePath && (
+                      <path
+                        d={patrimonyLinePath}
+                        fill="none"
+                        stroke="#a69cff"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    )}
+                  </svg>
 
-              {patrimonyCoords.map((pt, index) => {
-                const isSelected = index === activePatrimonyIdx
+                  {patrimonyCoords.map((pt, index) => {
+                    const isSelected = index === activePatrimonyIdx
 
-                return (
-                  <button
-                    key={`${pt.year}-${pt.month}`}
-                    type="button"
-                    className={`patrimony-dot ${isSelected ? 'selected' : ''}`}
-                    style={{
-                      left: `${pt.xPercent}%`,
-                      top: `${pt.yPercent}%`,
-                    }}
-                    onMouseEnter={() => setSelectedPatrimonyIndex(index)}
-                    onClick={() => setSelectedPatrimonyIndex(index)}
-                    title={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
-                    aria-label={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
-                  />
-                )
-              })}
-            </div>
+                    return (
+                      <button
+                        key={`${pt.year}-${pt.month}`}
+                        type="button"
+                        className={`patrimony-dot ${isSelected ? 'selected' : ''}`}
+                        style={{
+                          left: `${pt.xPercent}%`,
+                          top: `${pt.yPercent}%`,
+                        }}
+                        onMouseEnter={() => setSelectedPatrimonyIndex(index)}
+                        onClick={() => setSelectedPatrimonyIndex(index)}
+                        title={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
+                        aria-label={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
+                      />
+                    )
+                  })}
+                </div>
 
-            <div className="patrimony-axis-labels">
-              {patrimonyCoords.map((pt, index) => (
-                <span
-                  key={`${pt.year}-${pt.month}`}
-                  className={index === activePatrimonyIdx ? 'selected' : ''}
-                  onMouseEnter={() => setSelectedPatrimonyIndex(index)}
-                  onClick={() => setSelectedPatrimonyIndex(index)}
+                <div
+                  className="patrimony-axis-labels"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(1, patrimonyCoords.length)}, minmax(0, 1fr))`,
+                  }}
                 >
-                  {pt.label}
-                </span>
-              ))}
+                  {patrimonyCoords.map((pt, index) => (
+                    <span
+                      key={`${pt.year}-${pt.month}`}
+                      className={index === activePatrimonyIdx ? 'selected' : ''}
+                      onMouseEnter={() => setSelectedPatrimonyIndex(index)}
+                      onClick={() => setSelectedPatrimonyIndex(index)}
+                    >
+                      {pt.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {activePatrimonyPoint && (
@@ -857,18 +915,33 @@ export default function DashboardPage({
           <div className="panel-header">
             <div>
               <h2>Receitas x Despesas</h2>
-              <p>Histórico comparativo dos últimos 6 meses</p>
+              <p>Histórico comparativo dos {periodLabel} (meses com movimentações)</p>
             </div>
 
-            <div className="chart-legend">
-              <span className="legend-item">
-                <span className="legend-dot income" />
-                Receitas
-              </span>
-              <span className="legend-item">
-                <span className="legend-dot expense" />
-                Despesas
-              </span>
+            <div className="chart-header-controls">
+              <select
+                className="chart-period-select"
+                value={periodMonths}
+                onChange={(event) =>
+                  handleChangePeriod(Number(event.target.value) as 6 | 12 | 36)
+                }
+                aria-label="Período de receitas x despesas"
+              >
+                <option value={6}>Últimos 6 meses</option>
+                <option value={12}>Últimos 12 meses</option>
+                <option value={36}>Últimos 3 anos</option>
+              </select>
+
+              <div className="chart-legend">
+                <span className="legend-item">
+                  <span className="legend-dot income" />
+                  Receitas
+                </span>
+                <span className="legend-item">
+                  <span className="legend-dot expense" />
+                  Despesas
+                </span>
+              </div>
             </div>
           </div>
 
@@ -885,43 +958,54 @@ export default function DashboardPage({
             </div>
           ) : (
             <div className="bar-chart-wrapper">
-              <div className="bar-chart-bars">
-                {chartSeries.map((point, index) => {
-                  const incomeVal = Number(point.income)
-                  const expenseVal = Number(point.expense)
-                  const incomeHeight =
-                    maxChartValue > 0
-                      ? Math.max((incomeVal / maxChartValue) * 100, incomeVal > 0 ? 4 : 2)
-                      : 2
-                  const expenseHeight =
-                    maxChartValue > 0
-                      ? Math.max((expenseVal / maxChartValue) * 100, expenseVal > 0 ? 4 : 2)
-                      : 2
-                  const isSelected =
-                    (selectedBarIndex ?? chartSeries.length - 1) === index
+              <div className="chart-scroll-x">
+                <div
+                  className="bar-chart-bars"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(1, chartSeries.length)}, minmax(0, 1fr))`,
+                    minWidth:
+                      chartSeries.length > 10
+                        ? `${chartSeries.length * 64}px`
+                        : undefined,
+                  }}
+                >
+                  {chartSeries.map((point, index) => {
+                    const incomeVal = Number(point.income)
+                    const expenseVal = Number(point.expense)
+                    const incomeHeight =
+                      maxChartValue > 0
+                        ? Math.max((incomeVal / maxChartValue) * 100, incomeVal > 0 ? 4 : 2)
+                        : 2
+                    const expenseHeight =
+                      maxChartValue > 0
+                        ? Math.max((expenseVal / maxChartValue) * 100, expenseVal > 0 ? 4 : 2)
+                        : 2
+                    const isSelected =
+                      (selectedBarIndex ?? chartSeries.length - 1) === index
 
-                  return (
-                    <div
-                      key={`${point.year}-${point.month}`}
-                      className={`bar-chart-column ${isSelected ? 'selected' : ''}`}
-                      onMouseEnter={() => setSelectedBarIndex(index)}
-                      onClick={() => setSelectedBarIndex(index)}
-                      title={`${point.fullLabel} — Receitas: ${formatCurrency(incomeVal)} | Despesas: ${formatCurrency(expenseVal)}`}
-                    >
-                      <div className="bar-pair">
-                        <div
-                          className="bar income"
-                          style={{ height: `${incomeHeight}%` }}
-                        />
-                        <div
-                          className="bar expense"
-                          style={{ height: `${expenseHeight}%` }}
-                        />
+                    return (
+                      <div
+                        key={`${point.year}-${point.month}`}
+                        className={`bar-chart-column ${isSelected ? 'selected' : ''}`}
+                        onMouseEnter={() => setSelectedBarIndex(index)}
+                        onClick={() => setSelectedBarIndex(index)}
+                        title={`${point.fullLabel} — Receitas: ${formatCurrency(incomeVal)} | Despesas: ${formatCurrency(expenseVal)}`}
+                      >
+                        <div className="bar-pair">
+                          <div
+                            className="bar income"
+                            style={{ height: `${incomeHeight}%` }}
+                          />
+                          <div
+                            className="bar expense"
+                            style={{ height: `${expenseHeight}%` }}
+                          />
+                        </div>
+                        <span className="bar-month-label">{point.label}</span>
                       </div>
-                      <span className="bar-month-label">{point.label}</span>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
+                </div>
               </div>
 
               {activeBarPoint && (
