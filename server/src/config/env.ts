@@ -15,7 +15,11 @@ const envSchema = z.object({
 
   SESSION_SECRET: z
     .string()
-    .min(32, "SESSION_SECRET deve ter pelo menos 32 caracteres")
+    .min(32, "SESSION_SECRET deve ter pelo menos 32 caracteres"),
+
+  CORS_ORIGINS: z
+    .string()
+    .default("http://localhost:5173,https://jagato666.github.io")
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

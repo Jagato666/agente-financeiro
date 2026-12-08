@@ -4,6 +4,7 @@ import helmet from "helmet";
 
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { prisma } from "./config/database.js";
+import { env } from "./config/env.js";
 import { sessionMiddleware } from "./config/session.js";
 
 import authRoutes from "./modules/auth/auth.routes.js";
@@ -22,13 +23,31 @@ import recurringRoutes from "./modules/recurring/recurring.routes.js";
 
 const app = express();
 
-// Segurança básica
-app.use(helmet());
+// Necessário atrás de proxy HTTPS (Render, Railway, etc.) para cookies Secure
+app.set("trust proxy", 1);
 
-// Comunicação com o frontend
+// Segurança básica (permite abrir comprovantes/anexos cross-origin pelo frontend)
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" }
+  })
+);
+
+// Comunicação com o frontend (localhost + GitHub Pages / origens configuradas)
+const allowedOrigins = env.CORS_ORIGINS.split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(new Error(`Origem não permitida pelo CORS: ${origin}`));
+    },
     credentials: true
   })
 );

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import './Transactions.css'
+import { apiUrl } from './api'
 
 type Account = {
   id: string
@@ -1216,7 +1217,9 @@ export default function TransactionsPage({
                     {transaction.receiptName && (
                       <div className="receipt-chip-row">
                         <a
-                          href={`/api/transactions/${transaction.id}/receipt`}
+                          href={apiUrl(
+                            `/api/transactions/${transaction.id}/receipt`,
+                          )}
                           target="_blank"
                           rel="noreferrer"
                           className="receipt-link"

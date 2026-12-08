@@ -44,6 +44,8 @@ jobs:
 
       - name: Install, Lint & Build Client
         working-directory: client
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
         run: |
           npm ci
           npm run lint

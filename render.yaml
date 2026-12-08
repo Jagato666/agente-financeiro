@@ -1,0 +1,26 @@
+databases:
+  - name: agente-financeiro-db
+    databaseName: agente_financeiro
+    user: agente_financeiro
+    plan: free
+
+services:
+  - type: web
+    name: agente-financeiro-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm ci && npm run build:prod
+    startCommand: npm run start:prod
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: agente-financeiro-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://jagato666.github.io,http://localhost:5173
