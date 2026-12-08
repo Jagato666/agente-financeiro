@@ -27,6 +27,7 @@ type Account = {
   type: 'CHECKING' | 'SAVINGS' | 'CASH' | 'INVESTMENT'
   balance: string | number
   isActive: boolean
+  isProtected?: boolean
   createdAt: string
 }
 
@@ -768,61 +769,76 @@ function AccountsPage({
                     </span>
 
                     <div className="account-list-actions">
-                      {confirmDeleteId !== account.id && (
-                        <button
-                          type="button"
-                          className={`account-action-btn ${
-                            account.isActive ? 'deactivate' : 'activate'
-                          }`}
-                          onClick={() => void handleToggleAccountStatus(account)}
-                          disabled={
-                            togglingId === account.id ||
-                            deletingId === account.id
-                          }
-                          title={
-                            account.isActive
-                              ? 'Deixar conta inativa'
-                              : 'Reativar conta'
-                          }
+                      {account.isProtected ? (
+                        <span
+                          className="account-protected-badge"
+                          title="Gerenciada automaticamente pelos seus investimentos"
                         >
-                          {togglingId === account.id
-                            ? 'Salvando...'
-                            : account.isActive
-                              ? 'Desativar'
-                              : 'Ativar'}
-                        </button>
-                      )}
-
-                      {confirmDeleteId === account.id ? (
-                        <>
-                          <button
-                            type="button"
-                            className="account-action-btn confirm-delete"
-                            onClick={() => void handleDeleteAccount(account.id)}
-                            disabled={deletingId === account.id}
-                          >
-                            {deletingId === account.id
-                              ? 'Excluindo...'
-                              : 'Confirmar'}
-                          </button>
-                          <button
-                            type="button"
-                            className="account-action-btn"
-                            onClick={() => setConfirmDeleteId(null)}
-                            disabled={deletingId === account.id}
-                          >
-                            Não
-                          </button>
-                        </>
+                          Conta automática
+                        </span>
                       ) : (
-                        <button
-                          type="button"
-                          className="account-action-btn delete"
-                          onClick={() => setConfirmDeleteId(account.id)}
-                          title="Excluir conta"
-                        >
-                          Excluir
-                        </button>
+                        <>
+                          {confirmDeleteId !== account.id && (
+                            <button
+                              type="button"
+                              className={`account-action-btn ${
+                                account.isActive ? 'deactivate' : 'activate'
+                              }`}
+                              onClick={() =>
+                                void handleToggleAccountStatus(account)
+                              }
+                              disabled={
+                                togglingId === account.id ||
+                                deletingId === account.id
+                              }
+                              title={
+                                account.isActive
+                                  ? 'Deixar conta inativa'
+                                  : 'Reativar conta'
+                              }
+                            >
+                              {togglingId === account.id
+                                ? 'Salvando...'
+                                : account.isActive
+                                  ? 'Desativar'
+                                  : 'Ativar'}
+                            </button>
+                          )}
+
+                          {confirmDeleteId === account.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="account-action-btn confirm-delete"
+                                onClick={() =>
+                                  void handleDeleteAccount(account.id)
+                                }
+                                disabled={deletingId === account.id}
+                              >
+                                {deletingId === account.id
+                                  ? 'Excluindo...'
+                                  : 'Confirmar'}
+                              </button>
+                              <button
+                                type="button"
+                                className="account-action-btn"
+                                onClick={() => setConfirmDeleteId(null)}
+                                disabled={deletingId === account.id}
+                              >
+                                Não
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="account-action-btn delete"
+                              onClick={() => setConfirmDeleteId(account.id)}
+                              title="Excluir conta"
+                            >
+                              Excluir
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>

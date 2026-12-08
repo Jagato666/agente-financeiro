@@ -7,6 +7,7 @@ type Account = {
   type: string
   balance: string | number
   isActive: boolean
+  isProtected?: boolean
 }
 
 type AssetType =
@@ -169,7 +170,9 @@ export default function InvestmentsPage({
 
         if (!active) return
 
-        const activeAccounts = accData.accounts.filter((a) => a.isActive)
+        const activeAccounts = accData.accounts.filter(
+          (a) => a.isActive && !a.isProtected,
+        )
         setAssets(invData.assets)
         setSummary(invData.summary ?? null)
         setAccounts(activeAccounts)

@@ -141,6 +141,13 @@ router.delete("/:id", async (req: AuthRequest, res) => {
       message: "Conta excluída com sucesso!"
     });
   } catch (error) {
+    if (error instanceof Error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
     console.error("Erro ao excluir conta:", error);
 
     return res.status(500).json({

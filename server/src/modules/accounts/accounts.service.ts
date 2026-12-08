@@ -3,6 +3,19 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { recalculateGoalProgress } from "../goals/goals.service.js";
 
+export const INVESTMENTS_ACCOUNT_NAME = "Investimentos";
+
+export function isProtectedInvestmentsAccount(account: {
+  name: string;
+  type: string;
+}) {
+  return (
+    account.type === "INVESTMENT" &&
+    account.name.trim().toLowerCase() ===
+      INVESTMENTS_ACCOUNT_NAME.toLowerCase()
+  );
+}
+
 // Listar contas com saldo atualizado
 export async function getAccounts(userId: string) {
   const accounts = await prisma.account.findMany({
@@ -37,6 +50,7 @@ export async function getAccounts(userId: string) {
 
     return {
       ...accountData,
+      isProtected: isProtectedInvestmentsAccount(accountData),
       balance: balance.toFixed(2)
     };
   });
@@ -115,6 +129,12 @@ export async function updateAccount(
       return null;
     }
 
+    if (isProtectedInvestmentsAccount(account)) {
+      throw new Error(
+        "A conta Investimentos é automática e não pode ser alterada ou desativada."
+      );
+    }
+
     const updatedAccount = await tx.account.update({
       where: {
         id: account.id
@@ -165,6 +185,12 @@ export async function deactivateAccount(
       return false;
     }
 
+    if (isProtectedInvestmentsAccount(account)) {
+      throw new Error(
+        "A conta Investimentos é automática e não pode ser desativada."
+      );
+    }
+
     await tx.account.update({
       where: {
         id: account.id
@@ -209,6 +235,12 @@ export async function deleteAccount(
 
     if (!account) {
       return false;
+    }
+
+    if (isProtectedInvestmentsAccount(account)) {
+      throw new Error(
+        "A conta Investimentos é automática e não pode ser excluída."
+      );
     }
 
     const accountTransactions = await tx.transaction.findMany({

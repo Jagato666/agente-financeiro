@@ -332,3 +332,14 @@
   color: #e8c36c;
   background: #2f291c;
 }
+
+.account-protected-badge {
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #23273d;
+  border: 1px solid #353b5c;
+  color: #8eb4ff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}

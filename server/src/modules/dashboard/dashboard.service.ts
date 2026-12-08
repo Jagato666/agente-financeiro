@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
+import { isProtectedInvestmentsAccount } from "../accounts/accounts.service.js";
 
 const MONTH_SHORT_NAMES = [
   "Jan",
@@ -182,7 +183,7 @@ export async function getDashboardSummary(
       }
     }
 
-    if (account.isActive) {
+    if (account.isActive && !isProtectedInvestmentsAccount(account)) {
       availableBalance = availableBalance.plus(balance);
     }
 
@@ -454,7 +455,9 @@ export async function getDashboardSummary(
     category: tx.category
   }));
 
-  const activeAccountRecords = accounts.filter((account) => account.isActive);
+  const activeAccountRecords = accounts.filter(
+    (account) => account.isActive && !isProtectedInvestmentsAccount(account)
+  );
 
   let currentInvestedBalance = new Prisma.Decimal(0);
   for (const asset of investmentAssets) {

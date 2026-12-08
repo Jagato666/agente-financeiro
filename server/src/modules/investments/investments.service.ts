@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
+import { INVESTMENTS_ACCOUNT_NAME } from "../accounts/accounts.service.js";
 
 type AssetType =
   | "STOCK"
@@ -60,6 +61,129 @@ async function ensureInvestmentCategory(
       name,
       type,
       color
+    }
+  });
+}
+
+// Garantir a existência da conta automática protegida "Investimentos"
+async function ensureInvestmentsAccount(
+  tx: Prisma.TransactionClient,
+  userId: string
+) {
+  const existing = await tx.account.findFirst({
+    where: {
+      userId,
+      type: "INVESTMENT",
+      name: {
+        equals: INVESTMENTS_ACCOUNT_NAME,
+        mode: "insensitive"
+      }
+    }
+  });
+
+  if (existing) {
+    if (!existing.isActive) {
+      return tx.account.update({
+        where: { id: existing.id },
+        data: { isActive: true, name: INVESTMENTS_ACCOUNT_NAME }
+      });
+    }
+    return existing;
+  }
+
+  return tx.account.create({
+    data: {
+      name: INVESTMENTS_ACCOUNT_NAME,
+      type: "INVESTMENT",
+      openingBalance: "0.00",
+      isActive: true,
+      userId
+    }
+  });
+}
+
+// Sincronizar investimentos já existentes com a conta "Investimentos" caso ainda não exista
+export async function syncExistingInvestmentsAccount(userId: string) {
+  const activeAssets = await prisma.investmentAsset.findMany({
+    where: {
+      userId,
+      isActive: true
+    },
+    include: {
+      operations: {
+        orderBy: [
+          { operatedAt: "asc" },
+          { createdAt: "asc" }
+        ]
+      }
+    }
+  });
+
+  if (activeAssets.length === 0) {
+    return;
+  }
+
+  const existingAccount = await prisma.account.findFirst({
+    where: {
+      userId,
+      type: "INVESTMENT",
+      name: {
+        equals: INVESTMENTS_ACCOUNT_NAME,
+        mode: "insensitive"
+      }
+    }
+  });
+
+  if (existingAccount) {
+    return;
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const invAccount = await ensureInvestmentsAccount(tx, userId);
+    const invIncomeCat = await ensureInvestmentCategory(tx, userId, "INCOME");
+    const invExpenseCat = await ensureInvestmentCategory(tx, userId, "EXPENSE");
+
+    for (const asset of activeAssets) {
+      for (const op of asset.operations) {
+        const amount = new Prisma.Decimal(op.totalAmount);
+        if (amount.lessThanOrEqualTo(0)) continue;
+
+        const isOutflow = op.type === "SELL";
+        const txType: "INCOME" | "EXPENSE" = isOutflow ? "EXPENSE" : "INCOME";
+        const ledgerType: "CREDIT" | "DEBIT" = isOutflow ? "DEBIT" : "CREDIT";
+        const defaultDesc =
+          op.type === "BUY"
+            ? `Aporte em ${asset.name}`
+            : op.type === "DIVIDEND"
+              ? `Rendimento de ${asset.name}`
+              : `Resgate de ${asset.name}`;
+        const desc = op.description?.trim() || defaultDesc;
+
+        const createdTx = await tx.transaction.create({
+          data: {
+            description: desc,
+            amount: amount.toFixed(2),
+            type: txType,
+            status: "PAID",
+            paidAt: op.operatedAt,
+            userId,
+            accountId: invAccount.id,
+            categoryId: isOutflow ? invExpenseCat.id : invIncomeCat.id
+          }
+        });
+
+        await tx.ledgerEntry.create({
+          data: {
+            type: ledgerType,
+            amount: amount.toFixed(2),
+            description: desc,
+            occurredAt: op.operatedAt,
+            userId,
+            accountId: invAccount.id,
+            transactionId: createdTx.id
+          }
+        });
+      }
     }
   });
 }
@@ -162,6 +286,8 @@ export async function getInvestmentsOverview(
   userId: string,
   referenceDate: Date = new Date()
 ) {
+  await syncExistingInvestmentsAccount(userId);
+
   const assets = await prisma.investmentAsset.findMany({
     where: {
       userId,
@@ -366,12 +492,15 @@ export async function createAsset(
       }
     });
 
+    const invAccount = await ensureInvestmentsAccount(tx, userId);
+
     const initialAmount = data.initialAmount ?? 0;
     if (initialAmount > 0) {
       const effectiveDate = data.operatedAt ?? new Date();
       const opDescription = `Aporte inicial em ${asset.name}`;
+      let sourceAccountName: string | null = null;
 
-      if (data.accountId) {
+      if (data.accountId && data.accountId !== invAccount.id) {
         const account = await tx.account.findFirst({
           where: {
             id: data.accountId,
@@ -384,18 +513,24 @@ export async function createAsset(
           throw new Error("Conta não encontrada ou inativa.");
         }
 
-        const invCategory = await ensureInvestmentCategory(tx, userId, "EXPENSE");
+        sourceAccountName = account.name;
+        const invExpenseCategory = await ensureInvestmentCategory(
+          tx,
+          userId,
+          "EXPENSE"
+        );
+        const sourceDesc = `${opDescription} → ${INVESTMENTS_ACCOUNT_NAME}`;
 
         const transaction = await tx.transaction.create({
           data: {
-            description: opDescription,
+            description: sourceDesc,
             amount: initialAmount.toFixed(2),
             type: "EXPENSE",
             status: "PAID",
             paidAt: effectiveDate,
             userId,
             accountId: account.id,
-            categoryId: invCategory.id
+            categoryId: invExpenseCategory.id
           }
         });
 
@@ -403,7 +538,7 @@ export async function createAsset(
           data: {
             type: "DEBIT",
             amount: initialAmount.toFixed(2),
-            description: opDescription,
+            description: sourceDesc,
             occurredAt: effectiveDate,
             userId,
             accountId: account.id,
@@ -411,6 +546,40 @@ export async function createAsset(
           }
         });
       }
+
+      const invIncomeCategory = await ensureInvestmentCategory(
+        tx,
+        userId,
+        "INCOME"
+      );
+      const invDesc = sourceAccountName
+        ? `${opDescription} (de ${sourceAccountName})`
+        : opDescription;
+
+      const invTransaction = await tx.transaction.create({
+        data: {
+          description: invDesc,
+          amount: initialAmount.toFixed(2),
+          type: "INCOME",
+          status: "PAID",
+          paidAt: effectiveDate,
+          userId,
+          accountId: invAccount.id,
+          categoryId: invIncomeCategory.id
+        }
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          type: "CREDIT",
+          amount: initialAmount.toFixed(2),
+          description: invDesc,
+          occurredAt: effectiveDate,
+          userId,
+          accountId: invAccount.id,
+          transactionId: invTransaction.id
+        }
+      });
 
       await tx.investmentOperation.create({
         data: {
@@ -420,7 +589,7 @@ export async function createAsset(
           totalAmount: initialAmount.toFixed(2),
           fees: "0.00",
           operatedAt: effectiveDate,
-          description: opDescription,
+          description: invDesc,
           assetId: asset.id
         }
       });
@@ -454,13 +623,15 @@ export async function investInAsset(
       throw new Error("Investimento não encontrado ou inativo.");
     }
 
+    const invAccount = await ensureInvestmentsAccount(tx, userId);
     const effectiveDate = data.operatedAt ?? new Date();
     const opDescription =
       data.description && data.description.trim().length > 0
         ? data.description.trim()
         : `Aporte em ${asset.name}`;
+    let sourceAccountName: string | null = null;
 
-    if (data.accountId) {
+    if (data.accountId && data.accountId !== invAccount.id) {
       const account = await tx.account.findFirst({
         where: {
           id: data.accountId,
@@ -473,18 +644,24 @@ export async function investInAsset(
         throw new Error("Conta não encontrada ou inativa.");
       }
 
-      const invCategory = await ensureInvestmentCategory(tx, userId, "EXPENSE");
+      sourceAccountName = account.name;
+      const invExpenseCategory = await ensureInvestmentCategory(
+        tx,
+        userId,
+        "EXPENSE"
+      );
+      const sourceDesc = `${opDescription} → ${INVESTMENTS_ACCOUNT_NAME}`;
 
       const transaction = await tx.transaction.create({
         data: {
-          description: opDescription,
+          description: sourceDesc,
           amount: data.amount.toFixed(2),
           type: "EXPENSE",
           status: "PAID",
           paidAt: effectiveDate,
           userId,
           accountId: account.id,
-          categoryId: invCategory.id
+          categoryId: invExpenseCategory.id
         }
       });
 
@@ -492,7 +669,7 @@ export async function investInAsset(
         data: {
           type: "DEBIT",
           amount: data.amount.toFixed(2),
-          description: opDescription,
+          description: sourceDesc,
           occurredAt: effectiveDate,
           userId,
           accountId: account.id,
@@ -500,6 +677,40 @@ export async function investInAsset(
         }
       });
     }
+
+    const invIncomeCategory = await ensureInvestmentCategory(
+      tx,
+      userId,
+      "INCOME"
+    );
+    const invDesc = sourceAccountName
+      ? `${opDescription} (de ${sourceAccountName})`
+      : opDescription;
+
+    const invTransaction = await tx.transaction.create({
+      data: {
+        description: invDesc,
+        amount: data.amount.toFixed(2),
+        type: "INCOME",
+        status: "PAID",
+        paidAt: effectiveDate,
+        userId,
+        accountId: invAccount.id,
+        categoryId: invIncomeCategory.id
+      }
+    });
+
+    await tx.ledgerEntry.create({
+      data: {
+        type: "CREDIT",
+        amount: data.amount.toFixed(2),
+        description: invDesc,
+        occurredAt: effectiveDate,
+        userId,
+        accountId: invAccount.id,
+        transactionId: invTransaction.id
+      }
+    });
 
     const operation = await tx.investmentOperation.create({
       data: {
@@ -509,7 +720,7 @@ export async function investInAsset(
         totalAmount: data.amount.toFixed(2),
         fees: "0.00",
         operatedAt: effectiveDate,
-        description: opDescription,
+        description: invDesc,
         assetId: asset.id
       }
     });
@@ -558,11 +769,43 @@ export async function recordAssetYield(
       throw new Error("Investimento não encontrado ou inativo.");
     }
 
+    const invAccount = await ensureInvestmentsAccount(tx, userId);
+    const invIncomeCategory = await ensureInvestmentCategory(
+      tx,
+      userId,
+      "INCOME"
+    );
+
     const effectiveDate = data.operatedAt ?? new Date();
     const opDescription =
       data.description && data.description.trim().length > 0
         ? data.description.trim()
         : `Rendimento de ${asset.name}`;
+
+    const invTransaction = await tx.transaction.create({
+      data: {
+        description: opDescription,
+        amount: data.amount.toFixed(2),
+        type: "INCOME",
+        status: "PAID",
+        paidAt: effectiveDate,
+        userId,
+        accountId: invAccount.id,
+        categoryId: invIncomeCategory.id
+      }
+    });
+
+    await tx.ledgerEntry.create({
+      data: {
+        type: "CREDIT",
+        amount: data.amount.toFixed(2),
+        description: opDescription,
+        occurredAt: effectiveDate,
+        userId,
+        accountId: invAccount.id,
+        transactionId: invTransaction.id
+      }
+    });
 
     const operation = await tx.investmentOperation.create({
       data: {
@@ -615,12 +858,62 @@ export async function resetAssetYield(
       return null;
     }
 
+    const dividendOps = await tx.investmentOperation.findMany({
+      where: {
+        assetId: asset.id,
+        type: "DIVIDEND"
+      }
+    });
+
+    let totalRemovedYield = new Prisma.Decimal(0);
+    for (const op of dividendOps) {
+      totalRemovedYield = totalRemovedYield.plus(
+        new Prisma.Decimal(op.totalAmount).minus(op.fees)
+      );
+    }
+
     const result = await tx.investmentOperation.deleteMany({
       where: {
         assetId: asset.id,
         type: "DIVIDEND"
       }
     });
+
+    if (totalRemovedYield.greaterThan(0)) {
+      const invAccount = await ensureInvestmentsAccount(tx, userId);
+      const invExpenseCategory = await ensureInvestmentCategory(
+        tx,
+        userId,
+        "EXPENSE"
+      );
+      const resetDesc = `Reset de rendimento: ${asset.name}`;
+      const now = new Date();
+
+      const resetTx = await tx.transaction.create({
+        data: {
+          description: resetDesc,
+          amount: totalRemovedYield.toFixed(2),
+          type: "EXPENSE",
+          status: "PAID",
+          paidAt: now,
+          userId,
+          accountId: invAccount.id,
+          categoryId: invExpenseCategory.id
+        }
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          type: "DEBIT",
+          amount: totalRemovedYield.toFixed(2),
+          description: resetDesc,
+          occurredAt: now,
+          userId,
+          accountId: invAccount.id,
+          transactionId: resetTx.id
+        }
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -690,13 +983,15 @@ export async function redeemFromAsset(
       ? requested
       : Prisma.Decimal.min(currentQty, requested.dividedBy(avgCost));
 
+    const invAccount = await ensureInvestmentsAccount(tx, userId);
     const effectiveDate = data.operatedAt ?? new Date();
     const opDescription =
       data.description && data.description.trim().length > 0
         ? data.description.trim()
         : `Resgate de ${asset.name}`;
+    let destinationAccountName: string | null = null;
 
-    if (data.accountId) {
+    if (data.accountId && data.accountId !== invAccount.id) {
       const account = await tx.account.findFirst({
         where: {
           id: data.accountId,
@@ -709,18 +1004,24 @@ export async function redeemFromAsset(
         throw new Error("Conta não encontrada ou inativa.");
       }
 
-      const invCategory = await ensureInvestmentCategory(tx, userId, "INCOME");
+      destinationAccountName = account.name;
+      const invIncomeCategory = await ensureInvestmentCategory(
+        tx,
+        userId,
+        "INCOME"
+      );
+      const destDesc = `${opDescription} (de ${INVESTMENTS_ACCOUNT_NAME} → ${account.name})`;
 
       const transaction = await tx.transaction.create({
         data: {
-          description: opDescription,
+          description: destDesc,
           amount: data.amount.toFixed(2),
           type: "INCOME",
           status: "PAID",
           paidAt: effectiveDate,
           userId,
           accountId: account.id,
-          categoryId: invCategory.id
+          categoryId: invIncomeCategory.id
         }
       });
 
@@ -728,7 +1029,7 @@ export async function redeemFromAsset(
         data: {
           type: "CREDIT",
           amount: data.amount.toFixed(2),
-          description: opDescription,
+          description: destDesc,
           occurredAt: effectiveDate,
           userId,
           accountId: account.id,
@@ -736,6 +1037,40 @@ export async function redeemFromAsset(
         }
       });
     }
+
+    const invExpenseCategory = await ensureInvestmentCategory(
+      tx,
+      userId,
+      "EXPENSE"
+    );
+    const invRedeemDesc = destinationAccountName
+      ? `${opDescription} → ${destinationAccountName}`
+      : opDescription;
+
+    const invTransaction = await tx.transaction.create({
+      data: {
+        description: invRedeemDesc,
+        amount: data.amount.toFixed(2),
+        type: "EXPENSE",
+        status: "PAID",
+        paidAt: effectiveDate,
+        userId,
+        accountId: invAccount.id,
+        categoryId: invExpenseCategory.id
+      }
+    });
+
+    await tx.ledgerEntry.create({
+      data: {
+        type: "DEBIT",
+        amount: data.amount.toFixed(2),
+        description: invRedeemDesc,
+        occurredAt: effectiveDate,
+        userId,
+        accountId: invAccount.id,
+        transactionId: invTransaction.id
+      }
+    });
 
     const operation = await tx.investmentOperation.create({
       data: {
@@ -745,7 +1080,7 @@ export async function redeemFromAsset(
         totalAmount: data.amount.toFixed(2),
         fees: "0.00",
         operatedAt: effectiveDate,
-        description: opDescription,
+        description: invRedeemDesc,
         assetId: asset.id
       }
     });
@@ -840,12 +1175,22 @@ export async function deactivateAsset(
         id: assetId,
         userId,
         isActive: true
+      },
+      include: {
+        operations: {
+          orderBy: [
+            { operatedAt: "asc" },
+            { createdAt: "asc" }
+          ]
+        }
       }
     });
 
     if (!asset) {
       return false;
     }
+
+    const summary = calculateAssetSummary(asset.operations);
 
     await tx.investmentAsset.update({
       where: {
@@ -855,6 +1200,42 @@ export async function deactivateAsset(
         isActive: false
       }
     });
+
+    if (summary.currentDecimal.greaterThan(0)) {
+      const invAccount = await ensureInvestmentsAccount(tx, userId);
+      const invExpenseCategory = await ensureInvestmentCategory(
+        tx,
+        userId,
+        "EXPENSE"
+      );
+      const closeDesc = `Encerramento do investimento: ${asset.name}`;
+      const now = new Date();
+
+      const closeTx = await tx.transaction.create({
+        data: {
+          description: closeDesc,
+          amount: summary.currentDecimal.toFixed(2),
+          type: "EXPENSE",
+          status: "PAID",
+          paidAt: now,
+          userId,
+          accountId: invAccount.id,
+          categoryId: invExpenseCategory.id
+        }
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          type: "DEBIT",
+          amount: summary.currentDecimal.toFixed(2),
+          description: closeDesc,
+          occurredAt: now,
+          userId,
+          accountId: invAccount.id,
+          transactionId: closeTx.id
+        }
+      });
+    }
 
     await tx.auditLog.create({
       data: {
