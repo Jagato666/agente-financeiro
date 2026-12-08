@@ -107,8 +107,15 @@
   padding: 18px 5px 0;
   border-top: 1px solid #292a34;
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sidebar-user-row {
+  display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .user-avatar {
@@ -123,6 +130,129 @@
   align-items: center;
   justify-content: center;
   font-weight: 700;
+}
+
+.user-avatar.small {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.sidebar-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.switch-account-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid #353358;
+  background: #222038;
+  color: #c2baff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.switch-account-toggle:hover {
+  background: #2c294a;
+  border-color: #7569e8;
+  color: #ffffff;
+}
+
+.switch-account-caret {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.switch-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 9px;
+  background: #14151c;
+  border: 1px solid #2b2c37;
+}
+
+.switch-account-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e8e9f0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.switch-account-option:hover:not(:disabled) {
+  background: #1e202c;
+  border-color: #36374a;
+}
+
+.switch-account-option:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.switch-account-option-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.switch-account-option-info strong,
+.switch-account-option-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switch-account-option-info strong {
+  font-size: 12px;
+  color: #f0f0f5;
+}
+
+.switch-account-option-info span {
+  font-size: 10px;
+  color: #8b8d9f;
+  margin-top: 2px;
+}
+
+.switch-account-add {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px dashed #383a4d;
+  background: transparent;
+  color: #a69cff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.switch-account-add:hover:not(:disabled) {
+  border-color: #7569e8;
+  background: #1f1d35;
+  color: #ffffff;
 }
 
 .user-info {

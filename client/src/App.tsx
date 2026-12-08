@@ -19,7 +19,10 @@ type AuthResponse = {
   success: boolean
   message?: string
   user?: AuthUser
+  savedAccounts?: AuthUser[]
 }
+
+const MAX_SAVED_ACCOUNTS = 4
 
 type Account = {
   id: string
@@ -67,8 +70,12 @@ function formatCurrency(value: number) {
 
 function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
+  const [savedAccounts, setSavedAccounts] = useState<AuthUser[]>([])
   const [checkingSession, setCheckingSession] = useState(true)
   const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [showAuthForm, setShowAuthForm] = useState(false)
+  const [switchingUserId, setSwitchingUserId] = useState<string | null>(null)
+  const [removingUserId, setRemovingUserId] = useState<string | null>(null)
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -77,7 +84,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // Verifica se já existe uma sessão ativa
+  // Verifica se já existe uma sessão ativa e carrega os logins salvos
   useEffect(() => {
     async function checkSession() {
       try {
@@ -85,12 +92,16 @@ function App() {
           credentials: 'include',
         })
 
+        const data = (await response.json()) as AuthResponse
+
+        if (Array.isArray(data.savedAccounts)) {
+          setSavedAccounts(data.savedAccounts)
+        }
+
         if (response.status === 401) {
           setUser(null)
           return
         }
-
-        const data = (await response.json()) as AuthResponse
 
         if (!response.ok) {
           throw new Error(data.message || 'Erro ao verificar sessão.')
@@ -141,9 +152,13 @@ function App() {
       }
 
       setUser(data.user)
+      if (Array.isArray(data.savedAccounts)) {
+        setSavedAccounts(data.savedAccounts)
+      }
       setName('')
       setEmail('')
       setPassword('')
+      setShowAuthForm(false)
     } catch (err) {
       setError(
         err instanceof Error
@@ -155,22 +170,100 @@ function App() {
     }
   }
 
-  // Encerrar sessão
-  async function handleLogout() {
+  // Alternar para um login salvo sem precisar digitar senha novamente
+  async function handleSwitchAccount(targetUserId: string) {
+    setSwitchingUserId(targetUserId)
+    setError('')
+
+    try {
+      const response = await fetch('/api/auth/switch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({ userId: targetUserId }),
+      })
+
+      const data = (await response.json()) as AuthResponse
+
+      if (!response.ok || !data.user) {
+        throw new Error(data.message || 'Não foi possível alternar a conta.')
+      }
+
+      setUser(data.user)
+      if (Array.isArray(data.savedAccounts)) {
+        setSavedAccounts(data.savedAccounts)
+      }
+      setShowAuthForm(false)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao alternar entre contas.',
+      )
+    } finally {
+      setSwitchingUserId(null)
+    }
+  }
+
+  // Remover um login salvo na tela de logins
+  async function handleRemoveSavedAccount(targetUserId: string) {
+    setRemovingUserId(targetUserId)
+    setError('')
+
+    try {
+      const response = await fetch(`/api/auth/saved-accounts/${targetUserId}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      const data = (await response.json()) as AuthResponse
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Não foi possível remover o login.')
+      }
+
+      const nextSaved = Array.isArray(data.savedAccounts)
+        ? data.savedAccounts
+        : savedAccounts.filter((item) => item.id !== targetUserId)
+      setSavedAccounts(nextSaved)
+      if (nextSaved.length === 0) {
+        setShowAuthForm(false)
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao remover login salvo.',
+      )
+    } finally {
+      setRemovingUserId(null)
+    }
+  }
+
+  // Encerrar sessão atual (mantém logins salvos e muda para tela de logins)
+  async function handleLogout(openForm = false) {
     try {
       const response = await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include',
       })
 
+      const data = (await response.json()) as AuthResponse
+
       if (!response.ok) {
-        throw new Error('Não foi possível encerrar a sessão.')
+        throw new Error(data.message || 'Não foi possível encerrar a sessão.')
       }
 
+      if (Array.isArray(data.savedAccounts)) {
+        setSavedAccounts(data.savedAccounts)
+      }
       setUser(null)
       setPassword('')
       setError('')
       setMode('login')
+      setShowAuthForm(openForm)
     } catch (err) {
       setError(
         err instanceof Error
@@ -190,6 +283,10 @@ function App() {
   }
 
   if (!user) {
+    const hasSavedAccounts = savedAccounts.length > 0
+    const reachedLimit = savedAccounts.length >= MAX_SAVED_ACCOUNTS
+    const shouldShowForm = !hasSavedAccounts || showAuthForm
+
     return (
       <main className="auth-page">
         <section className="auth-card">
@@ -203,105 +300,213 @@ function App() {
 
           <div className="auth-heading">
             <p className="greeting">
-              {mode === 'login' ? 'BEM-VINDO DE VOLTA' : 'CRIE SUA CONTA'}
+              {hasSavedAccounts && !showAuthForm
+                ? 'CONTAS SALVAS'
+                : mode === 'login'
+                  ? 'BEM-VINDO DE VOLTA'
+                  : 'CRIE SUA CONTA'}
             </p>
 
             <h1>
-              {mode === 'login'
-                ? 'Entre na sua conta.'
-                : 'Comece sua jornada financeira.'}
+              {hasSavedAccounts && !showAuthForm
+                ? 'Escolha um login para entrar.'
+                : mode === 'login'
+                  ? 'Entre na sua conta.'
+                  : 'Comece sua jornada financeira.'}
             </h1>
 
             <p>
-              {mode === 'login'
-                ? 'Acesse seu espaço para acompanhar suas finanças.'
-                : 'Cadastre-se para organizar seu dinheiro em um só lugar.'}
+              {hasSavedAccounts && !showAuthForm
+                ? 'Clique em um usuário salvo para entrar sem digitar a senha ou gerencie seus logins.'
+                : mode === 'login'
+                  ? 'Acesse seu espaço para acompanhar suas finanças.'
+                  : 'Cadastre-se para organizar seu dinheiro em um só lugar.'}
             </p>
           </div>
 
-          <div className="auth-tabs">
-            <button
-              type="button"
-              className={mode === 'login' ? 'auth-tab active' : 'auth-tab'}
-              onClick={() => {
-                setMode('login')
-                setError('')
-              }}
-            >
-              Entrar
-            </button>
+          {hasSavedAccounts && (
+            <div className="saved-logins-section">
+              <div className="saved-logins-header">
+                <span>Logins salvos</span>
+                <strong>
+                  {savedAccounts.length}/{MAX_SAVED_ACCOUNTS}
+                </strong>
+              </div>
 
-            <button
-              type="button"
-              className={mode === 'register' ? 'auth-tab active' : 'auth-tab'}
-              onClick={() => {
-                setMode('register')
-                setError('')
-              }}
-            >
-              Criar conta
-            </button>
-          </div>
+              <div className="saved-logins-list">
+                {savedAccounts.map((saved) => {
+                  const isSwitching = switchingUserId === saved.id
+                  const isRemoving = removingUserId === saved.id
+                  const busy = Boolean(switchingUserId || removingUserId)
 
-          <form className="auth-form" onSubmit={handleSubmit}>
-            {mode === 'register' && (
-              <label>
-                Nome completo
-                <input
-                  type="text"
-                  placeholder="Seu nome"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  autoComplete="name"
-                  minLength={2}
-                  maxLength={80}
-                  required
-                />
-              </label>
-            )}
+                  return (
+                    <div className="saved-login-item" key={saved.id}>
+                      <button
+                        type="button"
+                        className="saved-login-enter"
+                        onClick={() => void handleSwitchAccount(saved.id)}
+                        disabled={busy}
+                        title={`Entrar como ${saved.name}`}
+                      >
+                        <div className="user-avatar">
+                          {saved.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="saved-login-info">
+                          <strong>{saved.name}</strong>
+                          <span>{saved.email}</span>
+                        </div>
+                        <span className="saved-login-action-tag">
+                          {isSwitching ? 'Entrando...' : 'Entrar'}
+                        </span>
+                      </button>
 
-            <label>
-              E-mail
-              <input
-                type="email"
-                placeholder="seuemail@exemplo.com"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                autoComplete="email"
-                required
-              />
-            </label>
+                      <button
+                        type="button"
+                        className="saved-login-delete"
+                        onClick={() => void handleRemoveSavedAccount(saved.id)}
+                        disabled={busy}
+                        title={`Deletar login salvo de ${saved.name}`}
+                        aria-label={`Deletar login de ${saved.name}`}
+                      >
+                        {isRemoving ? '...' : '✕'}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
 
-            <label>
-              Senha
-              <input
-                type="password"
-                placeholder="Digite sua senha"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete={
-                  mode === 'login' ? 'current-password' : 'new-password'
-                }
-                minLength={mode === 'register' ? 8 : undefined}
-                maxLength={72}
-                required
-              />
-            </label>
+              {!shouldShowForm &&
+                (reachedLimit ? (
+                  <p className="saved-logins-limit-note">
+                    Limite de {MAX_SAVED_ACCOUNTS} logins salvos atingido.
+                    Delete um login acima para adicionar outra conta.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    className="saved-login-add-btn"
+                    onClick={() => {
+                      setShowAuthForm(true)
+                      setError('')
+                    }}
+                  >
+                    + Entrar ou criar outra conta
+                  </button>
+                ))}
+            </div>
+          )}
 
-            {error && <div className="auth-error">{error}</div>}
+          {shouldShowForm && (
+            <>
+              {hasSavedAccounts && (
+                <div className="auth-divider">
+                  <span>Adicionar outra conta</span>
+                  <button
+                    type="button"
+                    className="auth-hide-form-btn"
+                    onClick={() => {
+                      setShowAuthForm(false)
+                      setError('')
+                    }}
+                  >
+                    Fechar
+                  </button>
+                </div>
+              )}
 
-            <button
-              type="submit"
-              className="auth-submit"
-              disabled={loading}
-            >
-              {loading
-                ? 'Aguarde...'
-                : mode === 'login'
-                  ? 'Entrar na minha conta'
-                  : 'Criar minha conta'}
-            </button>
-          </form>
+              <div className="auth-tabs">
+                <button
+                  type="button"
+                  className={mode === 'login' ? 'auth-tab active' : 'auth-tab'}
+                  onClick={() => {
+                    setMode('login')
+                    setError('')
+                  }}
+                >
+                  Entrar
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    mode === 'register' ? 'auth-tab active' : 'auth-tab'
+                  }
+                  onClick={() => {
+                    setMode('register')
+                    setError('')
+                  }}
+                >
+                  Criar conta
+                </button>
+              </div>
+
+              <form className="auth-form" onSubmit={handleSubmit}>
+                {mode === 'register' && (
+                  <label>
+                    Nome completo
+                    <input
+                      type="text"
+                      placeholder="Seu nome"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      autoComplete="name"
+                      minLength={2}
+                      maxLength={80}
+                      required
+                    />
+                  </label>
+                )}
+
+                <label>
+                  E-mail
+                  <input
+                    type="email"
+                    placeholder="seuemail@exemplo.com"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    autoComplete="email"
+                    required
+                  />
+                </label>
+
+                <label>
+                  Senha
+                  <input
+                    type="password"
+                    placeholder="Digite sua senha"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    autoComplete={
+                      mode === 'login' ? 'current-password' : 'new-password'
+                    }
+                    minLength={mode === 'register' ? 8 : undefined}
+                    maxLength={72}
+                    required
+                  />
+                </label>
+
+                {error && <div className="auth-error">{error}</div>}
+
+                <button
+                  type="submit"
+                  className="auth-submit"
+                  disabled={loading}
+                >
+                  {loading
+                    ? 'Aguarde...'
+                    : mode === 'login'
+                      ? 'Entrar na minha conta'
+                      : 'Criar minha conta'}
+                </button>
+              </form>
+            </>
+          )}
+
+          {!shouldShowForm && error && (
+            <div className="auth-error" style={{ marginTop: 14 }}>
+              {error}
+            </div>
+          )}
 
           <p className="auth-footer">
             Seus dados financeiros são privados e protegidos.
@@ -311,18 +516,38 @@ function App() {
     )
   }
 
-  return <Dashboard user={user} onLogout={handleLogout} />
+  return (
+    <Dashboard
+      key={user.id}
+      user={user}
+      savedAccounts={savedAccounts}
+      switchingUserId={switchingUserId}
+      onSwitchAccount={handleSwitchAccount}
+      onLogout={handleLogout}
+    />
+  )
 }
 
 function Dashboard({
   user,
+  savedAccounts,
+  switchingUserId,
+  onSwitchAccount,
   onLogout,
 }: {
   user: AuthUser
-  onLogout: () => void
+  savedAccounts: AuthUser[]
+  switchingUserId: string | null
+  onSwitchAccount: (userId: string) => Promise<void>
+  onLogout: (openForm?: boolean) => Promise<void>
 }) {
   const [activePage, setActivePage] = useState('Dashboard')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+
+  const otherSavedAccounts = savedAccounts.filter(
+    (account) => account.id !== user.id,
+  )
 
   function handleAccountCreated() {
     setRefreshKey((current) => current + 1)
@@ -368,23 +593,78 @@ function Dashboard({
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="user-avatar">
-            {user.name.charAt(0).toUpperCase()}
+          <div className="sidebar-user-row">
+            <div className="user-avatar">
+              {user.name.charAt(0).toUpperCase()}
+            </div>
+
+            <div className="user-info">
+              <strong>{user.name}</strong>
+              <span>{user.email}</span>
+            </div>
+
+            <button
+              type="button"
+              className="logout-button"
+              onClick={() => void onLogout(false)}
+              title="Sair para tela de logins"
+            >
+              ↪
+            </button>
           </div>
 
-          <div className="user-info">
-            <strong>{user.name}</strong>
-            <span>{user.email}</span>
-          </div>
+          {otherSavedAccounts.length > 0 && (
+            <div className="sidebar-switcher">
+              <button
+                type="button"
+                className="switch-account-toggle"
+                onClick={() => setSwitcherOpen((open) => !open)}
+                aria-expanded={switcherOpen}
+              >
+                <span>⇄ Alternar conta</span>
+                <span className="switch-account-caret">
+                  {switcherOpen ? '▴' : '▾'}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            className="logout-button"
-            onClick={onLogout}
-            title="Sair da conta"
-          >
-            ↪
-          </button>
+              {switcherOpen && (
+                <div className="switch-account-list">
+                  {otherSavedAccounts.map((saved) => (
+                    <button
+                      key={saved.id}
+                      type="button"
+                      className="switch-account-option"
+                      onClick={() => void onSwitchAccount(saved.id)}
+                      disabled={Boolean(switchingUserId)}
+                    >
+                      <div className="user-avatar small">
+                        {saved.name.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="switch-account-option-info">
+                        <strong>{saved.name}</strong>
+                        <span>
+                          {switchingUserId === saved.id
+                            ? 'Alternando...'
+                            : saved.email}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+
+                  {savedAccounts.length < MAX_SAVED_ACCOUNTS && (
+                    <button
+                      type="button"
+                      className="switch-account-add"
+                      onClick={() => void onLogout(true)}
+                      disabled={Boolean(switchingUserId)}
+                    >
+                      + Adicionar outra conta
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </aside>
 
