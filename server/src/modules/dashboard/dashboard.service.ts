@@ -38,7 +38,7 @@ function calculatePercentageChange(
   );
 }
 
-function calculateAssetInvestedUntil(
+function calculateAssetSnapshotUntil(
   operations: Array<{
     type: "BUY" | "SELL" | "DIVIDEND";
     quantity: Prisma.Decimal;
@@ -47,9 +47,10 @@ function calculateAssetInvestedUntil(
     operatedAt: Date;
   }>,
   cutoffExclusive?: Date
-): Prisma.Decimal {
+) {
   let quantity = new Prisma.Decimal(0);
   let investedAmount = new Prisma.Decimal(0);
+  let totalBought = new Prisma.Decimal(0);
   let yieldAmount = new Prisma.Decimal(0);
 
   for (const op of operations) {
@@ -61,8 +62,10 @@ function calculateAssetInvestedUntil(
     const fees = new Prisma.Decimal(op.fees);
 
     if (op.type === "BUY") {
+      const purchaseCost = amount.plus(fees);
       quantity = quantity.plus(op.quantity);
-      investedAmount = investedAmount.plus(amount.plus(fees));
+      investedAmount = investedAmount.plus(purchaseCost);
+      totalBought = totalBought.plus(purchaseCost);
     } else if (op.type === "SELL") {
       const averageCost = quantity.equals(0)
         ? new Prisma.Decimal(0)
@@ -83,10 +86,16 @@ function calculateAssetInvestedUntil(
     investedAmount = new Prisma.Decimal(0);
   }
 
-  return Prisma.Decimal.max(
-    investedAmount.plus(yieldAmount),
-    new Prisma.Decimal(0)
-  );
+  const totalValue = investedAmount.plus(yieldAmount);
+  const patrimonyValue = Prisma.Decimal.max(totalValue, new Prisma.Decimal(0));
+
+  return {
+    investedAmount,
+    totalBought,
+    yieldAmount,
+    totalValue,
+    patrimonyValue
+  };
 }
 
 export async function getDashboardSummary(
@@ -460,11 +469,44 @@ export async function getDashboardSummary(
   );
 
   let currentInvestedBalance = new Prisma.Decimal(0);
+  let totalInvestmentsInvested = new Prisma.Decimal(0);
+  let totalInvestmentsYield = new Prisma.Decimal(0);
+  let totalInvestmentsBought = new Prisma.Decimal(0);
+
   for (const asset of investmentAssets) {
-    currentInvestedBalance = currentInvestedBalance.plus(
-      calculateAssetInvestedUntil(asset.operations)
+    const snapshot = calculateAssetSnapshotUntil(asset.operations);
+    currentInvestedBalance = currentInvestedBalance.plus(snapshot.patrimonyValue);
+    totalInvestmentsInvested = totalInvestmentsInvested.plus(
+      snapshot.investedAmount
     );
+    totalInvestmentsYield = totalInvestmentsYield.plus(snapshot.yieldAmount);
+    totalInvestmentsBought = totalInvestmentsBought.plus(snapshot.totalBought);
   }
+
+  const totalInvestmentsCurrentValue = totalInvestmentsInvested.plus(
+    totalInvestmentsYield
+  );
+  const investmentsBaseForPercent = totalInvestmentsInvested.greaterThan(0)
+    ? totalInvestmentsInvested
+    : totalInvestmentsBought;
+  const investmentsYieldPercentage = investmentsBaseForPercent.greaterThan(0)
+    ? Number(
+        totalInvestmentsYield
+          .dividedBy(investmentsBaseForPercent)
+          .times(100)
+          .toFixed(2)
+      )
+    : 0;
+
+  const investmentChartPoints: Array<{
+    month: number;
+    year: number;
+    label: string;
+    fullLabel: string;
+    invested: string;
+    yieldAmount: string;
+    totalValue: string;
+  }> = [];
 
   const allPatrimonyPoints = monthlyBuckets.map((bucket) => {
     let bucketAccountsBalance = new Prisma.Decimal(0);
@@ -486,6 +528,10 @@ export async function getDashboardSummary(
     }
 
     let bucketInvestedBalance = new Prisma.Decimal(0);
+    let bucketInvestmentsPrincipal = new Prisma.Decimal(0);
+    let bucketInvestmentsYield = new Prisma.Decimal(0);
+    let hasInvestmentActivity = false;
+
     for (const asset of investmentAssets) {
       if (
         asset.operations.some(
@@ -493,10 +539,29 @@ export async function getDashboardSummary(
         )
       ) {
         hasPatrimonyActivity = true;
+        hasInvestmentActivity = true;
       }
-      bucketInvestedBalance = bucketInvestedBalance.plus(
-        calculateAssetInvestedUntil(asset.operations, bucket.end)
+      const snapshot = calculateAssetSnapshotUntil(asset.operations, bucket.end);
+      bucketInvestedBalance = bucketInvestedBalance.plus(snapshot.patrimonyValue);
+      bucketInvestmentsPrincipal = bucketInvestmentsPrincipal.plus(
+        snapshot.investedAmount
       );
+      bucketInvestmentsYield = bucketInvestmentsYield.plus(snapshot.yieldAmount);
+    }
+
+    if (hasInvestmentActivity || bucket.isPreviousMonth) {
+      const bucketInvestmentsTotal = bucketInvestmentsPrincipal.plus(
+        bucketInvestmentsYield
+      );
+      investmentChartPoints.push({
+        month: bucket.month,
+        year: bucket.year,
+        label: bucket.label,
+        fullLabel: bucket.fullLabel,
+        invested: bucketInvestmentsPrincipal.toFixed(2),
+        yieldAmount: bucketInvestmentsYield.toFixed(2),
+        totalValue: bucketInvestmentsTotal.toFixed(2)
+      });
     }
 
     const totalPatrimony = bucketAccountsBalance.plus(bucketInvestedBalance);
@@ -513,6 +578,15 @@ export async function getDashboardSummary(
       includeInSeries: hasPatrimonyActivity || bucket.isPreviousMonth
     };
   });
+
+  const investmentsOverview = {
+    totalInvested: totalInvestmentsInvested.toFixed(2),
+    totalYield: totalInvestmentsYield.toFixed(2),
+    totalCurrentValue: totalInvestmentsCurrentValue.toFixed(2),
+    yieldPercentage: investmentsYieldPercentage,
+    assetsCount: investmentAssets.length,
+    chartSeries: investmentChartPoints
+  };
 
   const patrimonyPoints = allPatrimonyPoints.filter(
     (point) => point.includeInSeries
@@ -558,6 +632,7 @@ export async function getDashboardSummary(
     upcomingBillsTotalAmount: upcomingBillsTotalAmount.toFixed(2),
     recentTransactions,
     patrimonyEvolution,
+    investmentsOverview,
     accounts: activeAccounts
   };
 }

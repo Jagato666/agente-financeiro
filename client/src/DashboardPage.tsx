@@ -100,6 +100,25 @@ type PatrimonyEvolution = {
   series: PatrimonyPoint[]
 }
 
+type DashboardInvestmentChartPoint = {
+  month: number
+  year: number
+  label: string
+  fullLabel: string
+  invested: string
+  yieldAmount: string
+  totalValue: string
+}
+
+type DashboardInvestmentsOverview = {
+  totalInvested: string
+  totalYield: string
+  totalCurrentValue: string
+  yieldPercentage: number
+  assetsCount: number
+  chartSeries: DashboardInvestmentChartPoint[]
+}
+
 type DashboardPayload = {
   periodMonths?: 6 | 12 | 36
   availableBalance: string
@@ -121,6 +140,7 @@ type DashboardPayload = {
   upcomingBillsTotalAmount: string
   recentTransactions: RecentTransactionItem[]
   patrimonyEvolution: PatrimonyEvolution
+  investmentsOverview?: DashboardInvestmentsOverview
   accounts: DashboardAccount[]
 }
 
@@ -245,11 +265,15 @@ export default function DashboardPage({
   const [selectedPatrimonyIndex, setSelectedPatrimonyIndex] = useState<
     number | null
   >(null)
+  const [selectedInvestmentIndex, setSelectedInvestmentIndex] = useState<
+    number | null
+  >(null)
 
   function handleChangePeriod(nextMonths: 6 | 12 | 36) {
     setPeriodMonths(nextMonths)
     setSelectedBarIndex(null)
     setSelectedPatrimonyIndex(null)
+    setSelectedInvestmentIndex(null)
   }
 
   const periodLabel =
@@ -492,6 +516,91 @@ export default function DashboardPage({
         Number(patrimony.periodChangeAmount),
       )
     : null
+
+  const investments = data?.investmentsOverview
+  const invTotalInvested = Number(investments?.totalInvested ?? 0)
+  const invTotalYield = Number(investments?.totalYield ?? 0)
+  const invTotalCurrentValue = Number(investments?.totalCurrentValue ?? 0)
+  const invYieldPercent = investments?.yieldPercentage ?? 0
+  const invSeries = investments?.chartSeries ?? []
+  const invCompositionTotal = Math.max(
+    invTotalInvested + Math.max(invTotalYield, 0),
+    0,
+  )
+  const invInvestedBarPct =
+    invCompositionTotal > 0 ? (invTotalInvested / invCompositionTotal) * 100 : 0
+  const invYieldBarPct =
+    invCompositionTotal > 0
+      ? (Math.max(invTotalYield, 0) / invCompositionTotal) * 100
+      : 0
+
+  const hasInvestmentChartActivity =
+    invTotalInvested > 0 ||
+    invTotalYield !== 0 ||
+    invSeries.some(
+      (p) => Number(p.totalValue) !== 0 || Number(p.invested) !== 0,
+    )
+
+  const allInvNumbers = invSeries.flatMap((p) => [
+    Number(p.invested),
+    Number(p.totalValue),
+  ])
+  const invMinVal = allInvNumbers.length > 0 ? Math.min(0, ...allInvNumbers) : 0
+  const invMaxVal = allInvNumbers.length > 0 ? Math.max(...allInvNumbers) : 0
+  const invRange = invMaxVal - invMinVal
+
+  const investmentCoords = invSeries.map((pt, index) => {
+    const xPercent =
+      invSeries.length > 0 ? ((index + 0.5) / invSeries.length) * 100 : 50
+    const x = (xPercent / 100) * svgWidth
+    const totalNum = Number(pt.totalValue)
+    const investedNum = Number(pt.invested)
+    const yieldNum = Number(pt.yieldAmount)
+
+    const calcY = (val: number) =>
+      invRange === 0
+        ? svgHeight / 2
+        : padTop +
+          (1 - (val - invMinVal) / invRange) * (svgHeight - padTop - padBottom)
+
+    const yTotal = calcY(totalNum)
+    const yInvested = calcY(investedNum)
+
+    return {
+      ...pt,
+      x,
+      xPercent,
+      yTotal,
+      yTotalPercent: (yTotal / svgHeight) * 100,
+      yInvested,
+      totalNum,
+      investedNum,
+      yieldNum,
+    }
+  })
+
+  const invTotalLinePath =
+    investmentCoords.length > 1
+      ? investmentCoords
+          .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.yTotal}`)
+          .join(' ')
+      : ''
+
+  const invInvestedLinePath =
+    investmentCoords.length > 1
+      ? investmentCoords
+          .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.yInvested}`)
+          .join(' ')
+      : ''
+
+  const invTotalAreaPath =
+    investmentCoords.length > 1
+      ? `${invTotalLinePath} L ${investmentCoords[investmentCoords.length - 1].x} ${svgHeight - 4} L ${investmentCoords[0].x} ${svgHeight - 4} Z`
+      : ''
+
+  const activeInvestmentIdx =
+    selectedInvestmentIndex ?? Math.max(0, investmentCoords.length - 1)
+  const activeInvestmentPoint = investmentCoords[activeInvestmentIdx] ?? null
   const donutRadius = 54
   const donutCircumference = 2 * Math.PI * donutRadius
   const donutSegments = expensesByCategory.reduce<{
@@ -907,6 +1016,274 @@ export default function DashboardPage({
               </div>
             )}
           </div>
+        )}
+      </article>
+
+      <article className="panel dashboard-investment-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Gráfico de investimentos</h2>
+            <p>
+              Quanto foi investido, quanto rendeu e o total acumulado nos{' '}
+              {periodLabel} (meses com movimentações)
+            </p>
+          </div>
+
+          <div className="dashboard-investment-header-actions">
+            <select
+              className="chart-period-select"
+              value={periodMonths}
+              onChange={(event) =>
+                handleChangePeriod(Number(event.target.value) as 6 | 12 | 36)
+              }
+              aria-label="Período do gráfico de investimentos"
+            >
+              <option value={6}>Últimos 6 meses</option>
+              <option value={12}>Últimos 12 meses</option>
+              <option value={36}>Últimos 3 anos</option>
+            </select>
+
+            <div className="chart-legend">
+              <span className="legend-item">
+                <span className="dashboard-inv-legend-dot yield" />
+                Total (com rendimento)
+              </span>
+              <span className="legend-item">
+                <span className="dashboard-inv-legend-dot invested" />
+                Investido
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="dashboard-inv-ver-mais-btn"
+              onClick={() => onNavigate('Investimentos')}
+            >
+              Ver mais
+            </button>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="simple-empty">
+            Carregando gráfico de investimentos...
+          </div>
+        ) : !hasInvestmentChartActivity ? (
+          <div className="empty-state">
+            <div className="empty-icon">↗</div>
+            <strong>Nenhum investimento com valor aplicado ainda</strong>
+            <span>
+              Acesse a aba Investimentos para registrar aportes e acompanhar
+              seus rendimentos por aqui.
+            </span>
+          </div>
+        ) : (
+          <>
+            <div className="dashboard-inv-composition-bar">
+              <div
+                className="dashboard-inv-composition-invested"
+                style={{ width: `${invInvestedBarPct}%` }}
+                title={`Investido: ${formatCurrency(invTotalInvested)}`}
+              />
+              <div
+                className="dashboard-inv-composition-yield"
+                style={{ width: `${invYieldBarPct}%` }}
+                title={`Rendimento: ${formatSignedCurrency(invTotalYield)}`}
+              />
+            </div>
+
+            <div className="dashboard-inv-composition-labels">
+              <span>
+                Investido: <strong>{formatCurrency(invTotalInvested)}</strong>
+              </span>
+              <span>
+                Rendeu:{' '}
+                <strong
+                  className={invTotalYield >= 0 ? 'income-text' : 'expense-text'}
+                >
+                  {formatSignedCurrency(invTotalYield)} (
+                  {invYieldPercent > 0 ? '+' : ''}
+                  {invYieldPercent.toFixed(2).replace('.', ',')}%)
+                </strong>
+              </span>
+              <span>
+                Total: <strong>{formatCurrency(invTotalCurrentValue)}</strong>
+              </span>
+            </div>
+
+            <div className="patrimony-chart-wrapper">
+              <div className="chart-scroll-x">
+                <div
+                  style={{
+                    minWidth:
+                      investmentCoords.length > 10
+                        ? `${investmentCoords.length * 64}px`
+                        : undefined,
+                  }}
+                >
+                  <div className="patrimony-chart-stage">
+                    <svg
+                      className="patrimony-svg"
+                      viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                      preserveAspectRatio="none"
+                    >
+                      <defs>
+                        <linearGradient
+                          id="dashInvTotalGrad"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop
+                            offset="0%"
+                            stopColor="#55d6a0"
+                            stopOpacity="0.30"
+                          />
+                          <stop
+                            offset="100%"
+                            stopColor="#55d6a0"
+                            stopOpacity="0.0"
+                          />
+                        </linearGradient>
+                      </defs>
+
+                      <line
+                        x1={0}
+                        y1={padTop}
+                        x2={svgWidth}
+                        y2={padTop}
+                        stroke="rgba(255,255,255,0.05)"
+                        strokeDasharray="4 4"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <line
+                        x1={0}
+                        y1={svgHeight / 2}
+                        x2={svgWidth}
+                        y2={svgHeight / 2}
+                        stroke="rgba(255,255,255,0.05)"
+                        strokeDasharray="4 4"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <line
+                        x1={0}
+                        y1={svgHeight - padBottom}
+                        x2={svgWidth}
+                        y2={svgHeight - padBottom}
+                        stroke="rgba(255,255,255,0.08)"
+                        vectorEffect="non-scaling-stroke"
+                      />
+
+                      {invTotalAreaPath && (
+                        <path
+                          d={invTotalAreaPath}
+                          fill="url(#dashInvTotalGrad)"
+                        />
+                      )}
+
+                      {invInvestedLinePath && (
+                        <path
+                          d={invInvestedLinePath}
+                          fill="none"
+                          stroke="#8e84f6"
+                          strokeWidth="2"
+                          strokeDasharray="5 4"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      )}
+
+                      {invTotalLinePath && (
+                        <path
+                          d={invTotalLinePath}
+                          fill="none"
+                          stroke="#55d6a0"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      )}
+                    </svg>
+
+                    {investmentCoords.map((pt, index) => {
+                      const isSelected = index === activeInvestmentIdx
+
+                      return (
+                        <button
+                          key={`${pt.year}-${pt.month}`}
+                          type="button"
+                          className={`patrimony-dot dashboard-inv-dot-total ${
+                            isSelected ? 'selected' : ''
+                          }`}
+                          style={{
+                            left: `${pt.xPercent}%`,
+                            top: `${pt.yTotalPercent}%`,
+                          }}
+                          onMouseEnter={() => setSelectedInvestmentIndex(index)}
+                          onClick={() => setSelectedInvestmentIndex(index)}
+                          title={`${pt.fullLabel} — Total: ${formatCurrency(pt.totalNum)} | Investido: ${formatCurrency(pt.investedNum)} | Rendeu: ${formatSignedCurrency(pt.yieldNum)}`}
+                          aria-label={`${pt.fullLabel}: ${formatCurrency(pt.totalNum)}`}
+                        />
+                      )
+                    })}
+                  </div>
+
+                  <div
+                    className="patrimony-axis-labels"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.max(1, investmentCoords.length)}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {investmentCoords.map((pt, index) => (
+                      <span
+                        key={`${pt.year}-${pt.month}`}
+                        className={
+                          index === activeInvestmentIdx ? 'selected' : ''
+                        }
+                        onMouseEnter={() => setSelectedInvestmentIndex(index)}
+                        onClick={() => setSelectedInvestmentIndex(index)}
+                      >
+                        {pt.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {activeInvestmentPoint && (
+                <div className="bar-chart-detail">
+                  <strong>{activeInvestmentPoint.fullLabel}</strong>
+                  <div className="bar-chart-metrics">
+                    <span>
+                      Investido:{' '}
+                      <strong>
+                        {formatCurrency(activeInvestmentPoint.investedNum)}
+                      </strong>
+                    </span>
+                    <span>
+                      Rendeu:{' '}
+                      <strong
+                        className={
+                          activeInvestmentPoint.yieldNum >= 0
+                            ? 'income-text'
+                            : 'expense-text'
+                        }
+                      >
+                        {formatSignedCurrency(activeInvestmentPoint.yieldNum)}
+                      </strong>
+                    </span>
+                    <span>
+                      Total:{' '}
+                      <strong>
+                        {formatCurrency(activeInvestmentPoint.totalNum)}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
         )}
       </article>
 

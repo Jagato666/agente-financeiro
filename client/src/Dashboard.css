@@ -725,3 +725,93 @@
   overflow-x: auto;
   padding-bottom: 4px;
 }
+
+.dashboard-investment-panel {
+  margin-bottom: 18px;
+}
+
+.dashboard-investment-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dashboard-inv-ver-mais-btn {
+  padding: 7px 13px;
+  border-radius: 7px;
+  border: 1px solid #484285;
+  background: #262344;
+  color: #b7afff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.dashboard-inv-ver-mais-btn:hover {
+  background: #322e59;
+  color: #ffffff;
+}
+
+.dashboard-inv-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.dashboard-inv-legend-dot.invested {
+  background: #7569e8;
+}
+
+.dashboard-inv-legend-dot.yield {
+  background: #55d6a0;
+}
+
+.dashboard-inv-composition-bar {
+  margin-top: 16px;
+  height: 12px;
+  border-radius: 999px;
+  background: #252633;
+  overflow: hidden;
+  display: flex;
+}
+
+.dashboard-inv-composition-invested {
+  height: 100%;
+  background: linear-gradient(90deg, #685ce0 0%, #8e84f6 100%);
+  transition: width 0.3s ease;
+}
+
+.dashboard-inv-composition-yield {
+  height: 100%;
+  background: linear-gradient(90deg, #2ca474 0%, #55d6a0 100%);
+  transition: width 0.3s ease;
+}
+
+.dashboard-inv-composition-labels {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #9fa1b3;
+}
+
+.dashboard-inv-composition-labels strong {
+  color: #f0f0f5;
+}
+
+.dashboard-inv-dot-total {
+  border-color: #55d6a0;
+}
+
+.dashboard-inv-dot-total:hover,
+.dashboard-inv-dot-total.selected {
+  border-color: #79f0bc;
+  box-shadow: 0 0 0 4px rgba(85, 214, 160, 0.22);
+}
