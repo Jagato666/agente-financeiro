@@ -5,9 +5,12 @@ import { Pool } from "pg";
 
 import { env } from "./env.js";
 
+const isProduction = env.NODE_ENV === "production";
+
 // Conexão com PostgreSQL para armazenar as sessões
 const sessionPool = new Pool({
-  connectionString: env.DATABASE_URL
+  connectionString: env.DATABASE_URL,
+  ...(isProduction ? { ssl: { rejectUnauthorized: false } } : {})
 });
 
 // Integração entre Express Session e PostgreSQL
@@ -23,13 +26,14 @@ export const sessionMiddleware = session({
 
   secret: env.SESSION_SECRET,
 
+  proxy: isProduction,
   resave: false,
   saveUninitialized: false,
 
   cookie: {
     httpOnly: true,
-    secure: env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
     maxAge: 1000 * 60 * 60 * 24 * 7
   }
 });
