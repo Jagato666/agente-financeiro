@@ -47,12 +47,8 @@ const menuItems = [
   { icon: '⌂', label: 'Dashboard' },
   { icon: '⇄', label: 'Movimentações' },
   { icon: '▣', label: 'Contas' },
-  { icon: '▤', label: 'Cartões' },
-  { icon: '◎', label: 'Orçamentos' },
   { icon: '◇', label: 'Metas' },
   { icon: '↗', label: 'Investimentos' },
-  { icon: '▥', label: 'Relatórios' },
-  { icon: '◷', label: 'Histórico' },
 ]
 
 const accountTypeLabels: Record<Account['type'], string> = {
