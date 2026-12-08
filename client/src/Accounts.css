@@ -1,0 +1,378 @@
+
+.accounts-page {
+  animation: accounts-appear 0.2s ease;
+}
+
+@keyframes accounts-appear {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.accounts-total {
+  background: #1b1c25;
+  border: 1px solid #30313d;
+  border-radius: 10px;
+  padding: 13px 17px;
+  min-width: 190px;
+}
+
+.accounts-total span,
+.accounts-total strong {
+  display: block;
+}
+
+.accounts-total span {
+  color: #858797;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin-bottom: 6px;
+}
+
+.accounts-total strong {
+  color: #f0f0f5;
+  font-size: 18px;
+}
+
+.accounts-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.15fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.account-form-panel,
+.account-list-panel {
+  min-height: 300px;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  margin-top: 25px;
+}
+
+.account-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #d5d6df;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.account-form input,
+.account-form select {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #363744;
+  border-radius: 8px;
+  outline: none;
+  background: #14151c;
+  color: #f0f0f5;
+  font-family: inherit;
+  font-size: 12px;
+  transition: border-color 0.2s;
+}
+
+.account-form input::placeholder {
+  color: #666879;
+}
+
+.account-form input:focus,
+.account-form select:focus {
+  border-color: #7569e8;
+}
+
+.account-submit {
+  width: 100%;
+  height: 45px;
+  border: 0;
+  border-radius: 8px;
+  background: #7569e8;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.account-submit:hover {
+  background: #8579f5;
+}
+
+.account-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.account-success {
+  background: #1d3b32;
+  border: 1px solid #285c49;
+  color: #55d6a0;
+  border-radius: 8px;
+  padding: 11px 12px;
+  font-size: 11px;
+}
+
+.account-count {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #302b52;
+  color: #a69cff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.account-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 20px;
+}
+
+.account-list-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 0;
+  border-bottom: 1px solid #30313d;
+}
+
+.account-list-item:last-child {
+  border-bottom: 0;
+}
+
+.account-list-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: #302b52;
+  color: #a69cff;
+  font-size: 18px;
+}
+
+.account-list-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-list-info strong,
+.account-list-info span {
+  display: block;
+}
+
+.account-list-info strong {
+  overflow: hidden;
+  color: #e8e9f0;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-list-info span {
+  margin-top: 5px;
+  color: #858797;
+  font-size: 10px;
+}
+
+.account-list-balance {
+  text-align: right;
+}
+
+.account-list-balance strong,
+.account-list-balance span {
+  display: block;
+}
+
+.account-list-balance strong {
+  color: #e8e9f0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.account-list-balance span {
+  margin-top: 5px;
+  font-size: 10px;
+}
+
+.account-active {
+  color: #55d6a0;
+}
+
+.account-inactive {
+  color: #f0808b;
+}
+
+.dashboard-account-list {
+  margin-top: 15px;
+}
+
+.dashboard-account-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid #30313d;
+}
+
+.dashboard-account-item:last-child {
+  border-bottom: 0;
+}
+
+.dashboard-account-item div {
+  min-width: 0;
+}
+
+.dashboard-account-item div strong,
+.dashboard-account-item div span {
+  display: block;
+}
+
+.dashboard-account-item div strong {
+  overflow: hidden;
+  color: #e8e9f0;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-account-item div span {
+  margin-top: 4px;
+  color: #858797;
+  font-size: 10px;
+}
+
+.dashboard-account-item > strong {
+  color: #e8e9f0;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .accounts-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .accounts-total {
+    width: 100%;
+  }
+}
+
+.account-list-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.account-action-btn {
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid #353644;
+  background: #1d1e27;
+  color: #b5b7c7;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.account-action-btn:hover {
+  border-color: #7569e8;
+  color: #e8e9f0;
+}
+
+.account-action-btn.delete:hover {
+  border-color: #f0808d;
+  color: #f0808d;
+  background: #2f1f24;
+}
+
+.account-action-btn.confirm-delete {
+  border-color: #f0808d;
+  background: #40242c;
+  color: #f0808d;
+}
+
+.account-action-btn.activate {
+  border-color: #2f7d5d;
+  color: #55d6a0;
+  background: #172d25;
+}
+
+.account-action-btn.activate:hover {
+  border-color: #55d6a0;
+  background: #1e3d31;
+}
+
+.account-action-btn.deactivate:hover {
+  border-color: #e8c36c;
+  color: #e8c36c;
+  background: #2f291c;
+}
+
+.account-protected-badge {
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #23273d;
+  border: 1px solid #353b5c;
+  color: #8eb4ff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.account-action-btn.rename:hover {
+  border-color: #7569e8;
+  color: #c2baff;
+  background: #24213d;
+}
+
+.account-rename-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 240px;
+}
+
+.account-rename-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border: 1px solid #7569e8;
+  border-radius: 6px;
+  background: #15161d;
+  color: #f0f0f5;
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.account-rename-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
