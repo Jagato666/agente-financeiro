@@ -25,6 +25,10 @@ type Transaction = {
   paidAt: string | null
   createdAt: string
   recurringExpenseId?: string | null
+  goal?: {
+    id: string
+    name: string
+  } | null
   receiptName?: string | null
   receiptMime?: string | null
   account: {
@@ -1189,6 +1193,11 @@ export default function TransactionsPage({
                       {transaction.description}
                       {transaction.recurringExpenseId && (
                         <span className="recurring-badge">↻ Recorrente</span>
+                      )}
+                      {transaction.goal && (
+                        <span className="goal-link-badge">
+                          ◇ Meta: {transaction.goal.name}
+                        </span>
                       )}
                     </strong>
                     <span>

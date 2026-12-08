@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { prisma } from "../../config/database.js";
 import { syncRecurringExpenses } from "../recurring/recurring.service.js";
+import { recalculateGoalProgress } from "../goals/goals.service.js";
 
 const RECEIPTS_DIR = path.resolve(process.cwd(), "uploads", "receipts");
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -72,6 +73,12 @@ export async function getTransactions(
           id: true,
           name: true,
           color: true
+        }
+      },
+      goal: {
+        select: {
+          id: true,
+          name: true
         }
       }
     },
@@ -330,6 +337,10 @@ export async function updateTransaction(
       });
     }
 
+    if (existing.goalId) {
+      await recalculateGoalProgress(tx, existing.goalId);
+    }
+
     // Registrar edição no histórico
     await tx.auditLog.create({
       data: {
@@ -426,6 +437,10 @@ export async function payTransaction(
       }
     });
 
+    if (transaction.goalId) {
+      await recalculateGoalProgress(tx, transaction.goalId);
+    }
+
     // Registrar pagamento no histórico
     await tx.auditLog.create({
       data: {
@@ -499,6 +514,10 @@ export async function cancelTransaction(
         status: "CANCELLED"
       }
     });
+
+    if (transaction.goalId) {
+      await recalculateGoalProgress(tx, transaction.goalId);
+    }
 
     // Registrar cancelamento no histórico
     await tx.auditLog.create({
@@ -575,6 +594,10 @@ export async function deleteTransaction(
         id: existing.id
       }
     });
+
+    if (existing.goalId) {
+      await recalculateGoalProgress(tx, existing.goalId);
+    }
 
     removeReceiptFileSafe(existing.receiptPath);
 

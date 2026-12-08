@@ -8,7 +8,8 @@ import {
 
 import {
   createGoalSchema,
-  updateGoalSchema
+  updateGoalSchema,
+  goalMovementSchema
 } from "./goals.schemas.js";
 
 import {
@@ -16,7 +17,9 @@ import {
   getGoal,
   createGoal,
   updateGoal,
-  deleteGoal
+  deleteGoal,
+  contributeToGoal,
+  withdrawFromGoal
 } from "./goals.service.js";
 
 const router = Router();
@@ -147,6 +150,78 @@ router.patch("/:id", async (req: AuthRequest, res) => {
     return res.status(500).json({
       success: false,
       message: "Erro ao atualizar meta."
+    });
+  }
+});
+
+// Aportar valor de uma conta na meta
+router.post("/:id/contribute", async (req: AuthRequest, res) => {
+  try {
+    const goalId = req.params.id;
+
+    if (typeof goalId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "ID da meta inválido."
+      });
+    }
+
+    const data = goalMovementSchema.parse(req.body);
+    const result = await contributeToGoal(req.userId!, goalId, data);
+
+    return res.status(201).json({
+      success: true,
+      message: "Valor adicionado à meta com sucesso!",
+      goal: result.goal,
+      transaction: result.transaction
+    });
+  } catch (error) {
+    if (error instanceof Error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Erro ao adicionar valor na meta."
+    });
+  }
+});
+
+// Resgatar valor da meta para uma conta
+router.post("/:id/withdraw", async (req: AuthRequest, res) => {
+  try {
+    const goalId = req.params.id;
+
+    if (typeof goalId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "ID da meta inválido."
+      });
+    }
+
+    const data = goalMovementSchema.parse(req.body);
+    const result = await withdrawFromGoal(req.userId!, goalId, data);
+
+    return res.status(201).json({
+      success: true,
+      message: "Valor retornado para a conta com sucesso!",
+      goal: result.goal,
+      transaction: result.transaction
+    });
+  } catch (error) {
+    if (error instanceof Error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Erro ao retornar valor da meta."
     });
   }
 });

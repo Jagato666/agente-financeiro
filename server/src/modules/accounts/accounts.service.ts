@@ -1,6 +1,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
+import { recalculateGoalProgress } from "../goals/goals.service.js";
 
 // Listar contas com saldo atualizado
 export async function getAccounts(userId: string) {
@@ -215,9 +216,16 @@ export async function deleteAccount(
         accountId: account.id,
         userId
       },
-      select: { id: true }
+      select: { id: true, goalId: true }
     });
     const txIds = accountTransactions.map((item) => item.id);
+    const affectedGoalIds = [
+      ...new Set(
+        accountTransactions
+          .map((item) => item.goalId)
+          .filter((id): id is string => Boolean(id))
+      )
+    ];
 
     const accountTransfers = await tx.transfer.findMany({
       where: {
@@ -271,6 +279,10 @@ export async function deleteAccount(
           userId
         }
       });
+    }
+
+    for (const affectedGoalId of affectedGoalIds) {
+      await recalculateGoalProgress(tx, affectedGoalId);
     }
 
     await tx.recurringExpense.deleteMany({

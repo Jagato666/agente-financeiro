@@ -1,6 +1,71 @@
-
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
+
+const goalTransactionsInclude = {
+  transactions: {
+    orderBy: [
+      { paidAt: "desc" as const },
+      { createdAt: "desc" as const }
+    ],
+    include: {
+      account: {
+        select: {
+          id: true,
+          name: true
+        }
+      }
+    }
+  }
+};
+
+// Recalcular o saldo acumulado de uma meta a partir das movimentações pagas vinculadas
+export async function recalculateGoalProgress(
+  tx: Prisma.TransactionClient,
+  goalId: string
+) {
+  const goal = await tx.financialGoal.findUnique({
+    where: { id: goalId },
+    include: {
+      transactions: {
+        where: { status: "PAID" },
+        select: {
+          type: true,
+          amount: true
+        }
+      }
+    }
+  });
+
+  if (!goal) {
+    return null;
+  }
+
+  let accumulated = new Prisma.Decimal(0);
+
+  for (const item of goal.transactions) {
+    // EXPENSE na conta = aporte entrando na meta (+)
+    // INCOME na conta = resgate retornando da meta para a conta (-)
+    if (item.type === "EXPENSE") {
+      accumulated = accumulated.plus(item.amount);
+    } else if (item.type === "INCOME") {
+      accumulated = accumulated.minus(item.amount);
+    }
+  }
+
+  if (accumulated.lessThan(0)) {
+    accumulated = new Prisma.Decimal(0);
+  }
+
+  const target = new Prisma.Decimal(goal.targetAmount);
+
+  return tx.financialGoal.update({
+    where: { id: goal.id },
+    data: {
+      currentAmount: accumulated.toFixed(2),
+      isCompleted: accumulated.greaterThanOrEqualTo(target)
+    }
+  });
+}
 
 // Calcular informações adicionais da meta
 function calculateGoalProgress(goal: {
@@ -35,8 +100,8 @@ function calculateGoalProgress(goal: {
       now.getFullYear() * 12 + now.getMonth();
 
     const deadlineMonth =
-      goal.deadline.getFullYear() * 12 +
-      goal.deadline.getMonth();
+      goal.deadline.getUTCFullYear() * 12 +
+      goal.deadline.getUTCMonth();
 
     const monthsRemaining = deadlineMonth - currentMonth + 1;
 
@@ -60,10 +125,51 @@ function calculateGoalProgress(goal: {
   };
 }
 
-// Listar metas do usuário
+function formatGoalWithStatement<
+  T extends {
+    targetAmount: Prisma.Decimal;
+    currentAmount: Prisma.Decimal;
+    deadline: Date | null;
+    transactions: Array<{
+      id: string;
+      description: string;
+      amount: Prisma.Decimal;
+      type: "INCOME" | "EXPENSE";
+      status: "PENDING" | "PAID" | "CANCELLED";
+      paidAt: Date | null;
+      dueDate: Date | null;
+      createdAt: Date;
+      account: { id: string; name: string };
+    }>;
+  }
+>(goal: T) {
+  const { transactions, ...goalBase } = goal;
+
+  const statement = transactions.map((item) => ({
+    id: item.id,
+    description: item.description,
+    amount: new Prisma.Decimal(item.amount).toFixed(2),
+    type: item.type,
+    direction: item.type === "EXPENSE" ? ("DEPOSIT" as const) : ("WITHDRAWAL" as const),
+    status: item.status,
+    paidAt: item.paidAt ? item.paidAt.toISOString() : null,
+    dueDate: item.dueDate ? item.dueDate.toISOString() : null,
+    createdAt: item.createdAt.toISOString(),
+    account: item.account
+  }));
+
+  return {
+    ...goalBase,
+    ...calculateGoalProgress(goal),
+    statement
+  };
+}
+
+// Listar metas do usuário com extrato
 export async function getGoals(userId: string) {
   const goals = await prisma.financialGoal.findMany({
     where: { userId },
+    include: goalTransactionsInclude,
     orderBy: [
       { isCompleted: "asc" },
       { deadline: "asc" },
@@ -71,13 +177,10 @@ export async function getGoals(userId: string) {
     ]
   });
 
-  return goals.map((goal) => ({
-    ...goal,
-    ...calculateGoalProgress(goal)
-  }));
+  return goals.map(formatGoalWithStatement);
 }
 
-// Buscar uma meta específica
+// Buscar uma meta específica com extrato
 export async function getGoal(
   userId: string,
   goalId: string
@@ -86,17 +189,15 @@ export async function getGoal(
     where: {
       id: goalId,
       userId
-    }
+    },
+    include: goalTransactionsInclude
   });
 
   if (!goal) {
     return null;
   }
 
-  return {
-    ...goal,
-    ...calculateGoalProgress(goal)
-  };
+  return formatGoalWithStatement(goal);
 }
 
 // Criar meta
@@ -118,10 +219,10 @@ export async function createGoal(
         targetAmount: data.targetAmount.toFixed(2),
         currentAmount: data.currentAmount.toFixed(2),
         deadline: data.deadline,
-        isCompleted:
-          data.currentAmount >= data.targetAmount,
+        isCompleted: data.currentAmount >= data.targetAmount,
         userId
-      }
+      },
+      include: goalTransactionsInclude
     });
 
     await tx.auditLog.create({
@@ -141,10 +242,7 @@ export async function createGoal(
       }
     });
 
-    return {
-      ...goal,
-      ...calculateGoalProgress(goal)
-    };
+    return formatGoalWithStatement(goal);
   });
 }
 
@@ -199,7 +297,8 @@ export async function updateGoal(
           deadline: data.deadline
         }),
         isCompleted: currentAmount >= targetAmount
-      }
+      },
+      include: goalTransactionsInclude
     });
 
     await tx.auditLog.create({
@@ -229,9 +328,209 @@ export async function updateGoal(
       }
     });
 
+    return formatGoalWithStatement(updatedGoal);
+  });
+}
+
+// Aportar valor de uma conta para a meta (gera movimentação geral vinculada)
+export async function contributeToGoal(
+  userId: string,
+  goalId: string,
+  data: {
+    accountId: string;
+    amount: number;
+    description?: string | null;
+    date?: Date | null;
+  }
+) {
+  return prisma.$transaction(async (tx) => {
+    const goal = await tx.financialGoal.findFirst({
+      where: {
+        id: goalId,
+        userId
+      }
+    });
+
+    if (!goal) {
+      throw new Error("Meta não encontrada.");
+    }
+
+    const account = await tx.account.findFirst({
+      where: {
+        id: data.accountId,
+        userId,
+        isActive: true
+      }
+    });
+
+    if (!account) {
+      throw new Error("Conta não encontrada ou inativa.");
+    }
+
+    const effectiveDate = data.date ?? new Date();
+    const txDescription =
+      data.description && data.description.trim().length > 0
+        ? data.description.trim()
+        : `Aporte na meta: ${goal.name}`;
+
+    const transaction = await tx.transaction.create({
+      data: {
+        description: txDescription,
+        amount: data.amount.toFixed(2),
+        type: "EXPENSE",
+        status: "PAID",
+        paidAt: effectiveDate,
+        userId,
+        accountId: account.id,
+        goalId: goal.id
+      }
+    });
+
+    await tx.ledgerEntry.create({
+      data: {
+        type: "DEBIT",
+        amount: data.amount.toFixed(2),
+        description: txDescription,
+        occurredAt: effectiveDate,
+        userId,
+        accountId: account.id,
+        transactionId: transaction.id
+      }
+    });
+
+    await recalculateGoalProgress(tx, goal.id);
+
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "TRANSACTION",
+        entityId: transaction.id,
+        userId,
+        details: {
+          origin: "GOAL_CONTRIBUTION",
+          goalId: goal.id,
+          goalName: goal.name,
+          accountId: account.id,
+          amount: data.amount.toFixed(2),
+          description: txDescription
+        }
+      }
+    });
+
+    const refreshed = await tx.financialGoal.findUniqueOrThrow({
+      where: { id: goal.id },
+      include: goalTransactionsInclude
+    });
+
     return {
-      ...updatedGoal,
-      ...calculateGoalProgress(updatedGoal)
+      goal: formatGoalWithStatement(refreshed),
+      transaction
+    };
+  });
+}
+
+// Resgatar valor da meta de volta para uma conta escolhida (gera movimentação geral vinculada)
+export async function withdrawFromGoal(
+  userId: string,
+  goalId: string,
+  data: {
+    accountId: string;
+    amount: number;
+    description?: string | null;
+    date?: Date | null;
+  }
+) {
+  return prisma.$transaction(async (tx) => {
+    const goal = await tx.financialGoal.findFirst({
+      where: {
+        id: goalId,
+        userId
+      }
+    });
+
+    if (!goal) {
+      throw new Error("Meta não encontrada.");
+    }
+
+    const currentSaved = new Prisma.Decimal(goal.currentAmount);
+    const requestedWithdraw = new Prisma.Decimal(data.amount);
+
+    if (requestedWithdraw.greaterThan(currentSaved)) {
+      throw new Error(
+        `O valor de resgate (R$ ${requestedWithdraw.toFixed(2)}) não pode ser maior que o saldo guardado na meta (R$ ${currentSaved.toFixed(2)}).`
+      );
+    }
+
+    const account = await tx.account.findFirst({
+      where: {
+        id: data.accountId,
+        userId,
+        isActive: true
+      }
+    });
+
+    if (!account) {
+      throw new Error("Conta não encontrada ou inativa.");
+    }
+
+    const effectiveDate = data.date ?? new Date();
+    const txDescription =
+      data.description && data.description.trim().length > 0
+        ? data.description.trim()
+        : `Resgate da meta: ${goal.name}`;
+
+    const transaction = await tx.transaction.create({
+      data: {
+        description: txDescription,
+        amount: data.amount.toFixed(2),
+        type: "INCOME",
+        status: "PAID",
+        paidAt: effectiveDate,
+        userId,
+        accountId: account.id,
+        goalId: goal.id
+      }
+    });
+
+    await tx.ledgerEntry.create({
+      data: {
+        type: "CREDIT",
+        amount: data.amount.toFixed(2),
+        description: txDescription,
+        occurredAt: effectiveDate,
+        userId,
+        accountId: account.id,
+        transactionId: transaction.id
+      }
+    });
+
+    await recalculateGoalProgress(tx, goal.id);
+
+    await tx.auditLog.create({
+      data: {
+        action: "CREATE",
+        entityType: "TRANSACTION",
+        entityId: transaction.id,
+        userId,
+        details: {
+          origin: "GOAL_WITHDRAWAL",
+          goalId: goal.id,
+          goalName: goal.name,
+          accountId: account.id,
+          amount: data.amount.toFixed(2),
+          description: txDescription
+        }
+      }
+    });
+
+    const refreshed = await tx.financialGoal.findUniqueOrThrow({
+      where: { id: goal.id },
+      include: goalTransactionsInclude
+    });
+
+    return {
+      goal: formatGoalWithStatement(refreshed),
+      transaction
     };
   });
 }
@@ -253,7 +552,6 @@ export async function deleteGoal(
       return false;
     }
 
-    // Registrar no histórico antes de excluir
     await tx.auditLog.create({
       data: {
         action: "DELETE",
