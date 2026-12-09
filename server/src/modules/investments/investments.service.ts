@@ -338,15 +338,37 @@ export async function getInvestmentsOverview(
     ? Number(totalYield.dividedBy(basePercent).times(100).toFixed(2))
     : 0;
 
-  // Série mensal de evolução do investimento total (últimos 12 meses, mantendo meses com atividade + mês anterior)
+  // Série mensal de evolução do investimento total (expande para todos os meses com operações, mantendo mês anterior)
   const currentYear = referenceDate.getFullYear();
   const currentMonth = referenceDate.getMonth();
-  const totalMonths = 12;
+  const currentMonthIndex = currentYear * 12 + currentMonth;
+  const minAllowedMonthIndex = currentMonthIndex - 35;
+  const maxAllowedFutureMonthIndex = currentMonthIndex + 36;
+
+  let firstMonthIndex = currentMonthIndex - 11;
+  let latestMonthIndex = currentMonthIndex;
+
+  for (const asset of assets) {
+    for (const op of asset.operations) {
+      const idx = op.operatedAt.getFullYear() * 12 + op.operatedAt.getMonth();
+      if (idx < firstMonthIndex && idx >= minAllowedMonthIndex) {
+        firstMonthIndex = idx;
+      }
+      if (idx > latestMonthIndex && idx <= maxAllowedFutureMonthIndex) {
+        latestMonthIndex = idx;
+      }
+    }
+  }
+
+  const totalMonths = latestMonthIndex - firstMonthIndex + 1;
+  const previousMonthIndex = currentMonthIndex - 1;
 
   const buckets = Array.from({ length: totalMonths }, (_, index) => {
-    const offset = index - (totalMonths - 1);
-    const start = new Date(currentYear, currentMonth + offset, 1, 0, 0, 0, 0);
-    const end = new Date(currentYear, currentMonth + offset + 1, 1, 0, 0, 0, 0);
+    const absMonthIndex = firstMonthIndex + index;
+    const bucketYear = Math.floor(absMonthIndex / 12);
+    const bucketMonth = ((absMonthIndex % 12) + 12) % 12;
+    const start = new Date(bucketYear, bucketMonth, 1, 0, 0, 0, 0);
+    const end = new Date(bucketYear, bucketMonth + 1, 1, 0, 0, 0, 0);
     const shortMonth = MONTH_SHORT_NAMES[start.getMonth()];
     const shortYear = String(start.getFullYear()).slice(-2);
 
@@ -357,7 +379,7 @@ export async function getInvestmentsOverview(
       fullLabel: `${shortMonth}/${start.getFullYear()}`,
       start,
       end,
-      isPreviousMonth: index === totalMonths - 2
+      isPreviousMonth: absMonthIndex === previousMonthIndex
     };
   });
 
