@@ -76,6 +76,7 @@ function App() {
   const [showAuthForm, setShowAuthForm] = useState(false)
   const [switchingUserId, setSwitchingUserId] = useState<string | null>(null)
   const [removingUserId, setRemovingUserId] = useState<string | null>(null)
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -239,6 +240,49 @@ function App() {
       )
     } finally {
       setRemovingUserId(null)
+    }
+  }
+
+  // Excluir conta de usuário permanentemente junto com todas as informações
+  async function handleDeleteUserAccount() {
+    setDeletingAccount(true)
+    setError('')
+
+    try {
+      const response = await fetch('/api/auth/account', {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      const data = (await response.json()) as AuthResponse
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Não foi possível excluir a conta.',
+        )
+      }
+
+      if (Array.isArray(data.savedAccounts)) {
+        setSavedAccounts(data.savedAccounts)
+      } else if (user) {
+        setSavedAccounts((current) =>
+          current.filter((item) => item.id !== user.id),
+        )
+      }
+
+      setUser(null)
+      setPassword('')
+      setMode('login')
+      setShowAuthForm(false)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao excluir a conta.',
+      )
+      throw err
+    } finally {
+      setDeletingAccount(false)
     }
   }
 
@@ -522,8 +566,10 @@ function App() {
       user={user}
       savedAccounts={savedAccounts}
       switchingUserId={switchingUserId}
+      deletingAccount={deletingAccount}
       onSwitchAccount={handleSwitchAccount}
       onLogout={handleLogout}
+      onDeleteAccount={handleDeleteUserAccount}
     />
   )
 }
@@ -532,18 +578,24 @@ function Dashboard({
   user,
   savedAccounts,
   switchingUserId,
+  deletingAccount,
   onSwitchAccount,
   onLogout,
+  onDeleteAccount,
 }: {
   user: AuthUser
   savedAccounts: AuthUser[]
   switchingUserId: string | null
+  deletingAccount: boolean
   onSwitchAccount: (userId: string) => Promise<void>
   onLogout: (openForm?: boolean) => Promise<void>
+  onDeleteAccount: () => Promise<void>
 }) {
   const [activePage, setActivePage] = useState('Dashboard')
   const [refreshKey, setRefreshKey] = useState(0)
   const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   const otherSavedAccounts = savedAccounts.filter(
     (account) => account.id !== user.id,
@@ -665,8 +717,85 @@ function Dashboard({
               )}
             </div>
           )}
+
+          <button
+            type="button"
+            className="delete-user-account-btn"
+            onClick={() => {
+              setDeleteError('')
+              setConfirmDeleteOpen(true)
+            }}
+            disabled={Boolean(switchingUserId) || deletingAccount}
+          >
+            Excluir conta
+          </button>
         </div>
       </aside>
+
+      {confirmDeleteOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-modal-title"
+          onClick={() => {
+            if (!deletingAccount) setConfirmDeleteOpen(false)
+          }}
+        >
+          <div
+            className="delete-account-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="delete-account-modal-title">
+              Excluir conta permanentemente?
+            </h2>
+            <p>
+              Você está prestes a apagar a conta{' '}
+              <strong>{user.name}</strong> ({user.email}).
+            </p>
+            <p className="delete-account-warning">
+              Todas as informações vinculadas serão excluídas para sempre:
+              contas bancárias, movimentações, despesas fixas, metas,
+              investimentos, categorias e comprovantes. Esta ação não pode ser
+              desfeita.
+            </p>
+
+            {deleteError && <div className="auth-error">{deleteError}</div>}
+
+            <div className="delete-account-modal-actions">
+              <button
+                type="button"
+                className="modal-cancel-btn"
+                onClick={() => setConfirmDeleteOpen(false)}
+                disabled={deletingAccount}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="modal-confirm-delete-btn"
+                onClick={async () => {
+                  setDeleteError('')
+                  try {
+                    await onDeleteAccount()
+                  } catch (err) {
+                    setDeleteError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Não foi possível excluir a conta.',
+                    )
+                  }
+                }}
+                disabled={deletingAccount}
+              >
+                {deletingAccount
+                  ? 'Excluindo tudo...'
+                  : 'Sim, excluir conta e dados'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="main-content">
         <header className="topbar">

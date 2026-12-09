@@ -1,7 +1,7 @@
 import { Request, Router } from "express";
 
 import { registerSchema, loginSchema } from "./auth.schemas.js";
-import { registerUser, loginUser } from "./auth.service.js";
+import { registerUser, loginUser, deleteUserAccount } from "./auth.service.js";
 import { prisma } from "../../config/database.js";
 import { requireAuth, AuthRequest } from "../../middlewares/auth.js";
 
@@ -381,6 +381,42 @@ router.post("/logout", async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Erro ao encerrar sessão."
+    });
+  }
+});
+
+// Excluir conta de usuário permanentemente junto com todos os dados
+router.delete("/account", requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.userId!;
+    const deleted = await deleteUserAccount(userId);
+
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: "Usuário não encontrado."
+      });
+    }
+
+    req.session.savedUserIds = getNormalizedSavedIds(req).filter(
+      (id) => id !== userId
+    );
+    req.session.userId = undefined;
+    await saveSession(req);
+
+    const savedAccounts = await resolveSavedAccounts(req);
+
+    return res.json({
+      success: true,
+      message: "Sua conta e todas as informações foram excluídas permanentemente.",
+      savedAccounts
+    });
+  } catch (error) {
+    console.error("Erro ao excluir conta do usuário:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Erro ao excluir conta do usuário."
     });
   }
 });
