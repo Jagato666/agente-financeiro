@@ -169,6 +169,66 @@ function formatSignedCurrency(value: number) {
   return formatCurrency(value)
 }
 
+function formatCompactCurrency(value: number) {
+  const abs = Math.abs(value)
+  const sign = value < 0 ? '-' : ''
+
+  if (abs >= 1_000_000_000) {
+    return `${sign}R$ ${(abs / 1_000_000_000).toFixed(1).replace('.', ',')} bi`
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}R$ ${(abs / 1_000_000).toFixed(1).replace('.', ',')} mi`
+  }
+  if (abs >= 1_000) {
+    const val = abs / 1_000
+    const formatted =
+      val >= 100 ? Math.round(val).toString() : val.toFixed(1).replace('.', ',')
+    return `${sign}R$ ${formatted.replace(',0', '')} mil`
+  }
+  return `${sign}R$ ${Math.round(abs)}`
+}
+
+function computeNiceScale(minVal: number, maxVal: number, steps = 4) {
+  const safeMin = Math.min(0, minVal)
+  const safeMax = Math.max(0, maxVal)
+
+  if (safeMin === 0 && safeMax === 0) {
+    return {
+      min: 0,
+      max: 100,
+      ticks: [100, 75, 50, 25, 0],
+    }
+  }
+
+  const rawRange = safeMax - safeMin
+  const roughStep = rawRange / steps
+  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)))
+  const residual = roughStep / magnitude
+
+  const niceResidual =
+    residual <= 1
+      ? 1
+      : residual <= 2
+        ? 2
+        : residual <= 2.5
+          ? 2.5
+          : residual <= 5
+            ? 5
+            : 10
+
+  const step = niceResidual * magnitude
+  const niceMin = safeMin < 0 ? Math.floor(safeMin / step) * step : 0
+  const niceMax = Math.max(step * steps, Math.ceil(safeMax / step) * step)
+
+  const ticks: number[] = []
+  const actualStep = (niceMax - niceMin) / steps
+  for (let i = steps; i >= 0; i--) {
+    ticks.push(niceMin + actualStep * i)
+  }
+
+  return { min: niceMin, max: niceMax, ticks }
+}
+
 function formatDateUtc(value: string | null) {
   if (!value) return 'Sem vencimento'
   return new Date(value).toLocaleDateString('pt-BR', {
@@ -447,6 +507,7 @@ export default function DashboardPage({
     return Math.max(max, Number(item.income), Number(item.expense))
   }, 0)
   const hasChartData = maxChartValue > 0
+  const barScale = computeNiceScale(0, maxChartValue, 4)
   const activeBarPoint =
     chartSeries[selectedBarIndex ?? chartSeries.length - 1] ?? null
 
@@ -459,10 +520,13 @@ export default function DashboardPage({
   const patrimony = data?.patrimonyEvolution
   const patrimonySeries = patrimony?.series ?? []
   const patrimonyValues = patrimonySeries.map((p) => Number(p.totalPatrimony))
-  const minPatrimony =
-    patrimonyValues.length > 0 ? Math.min(...patrimonyValues) : 0
-  const maxPatrimony =
-    patrimonyValues.length > 0 ? Math.max(...patrimonyValues) : 0
+  const rawMinPatrimony =
+    patrimonyValues.length > 0 ? Math.min(0, ...patrimonyValues) : 0
+  const rawMaxPatrimony =
+    patrimonyValues.length > 0 ? Math.max(0, ...patrimonyValues) : 0
+  const patrimonyScale = computeNiceScale(rawMinPatrimony, rawMaxPatrimony, 4)
+  const minPatrimony = patrimonyScale.min
+  const maxPatrimony = patrimonyScale.max
   const patrimonyRange = maxPatrimony - minPatrimony
   const hasAnyPatrimonyActivity =
     patrimonySeries.some(
@@ -473,9 +537,9 @@ export default function DashboardPage({
     ) || activeAccountsCount > 0
 
   const svgWidth = 600
-  const svgHeight = 160
-  const padTop = 20
-  const padBottom = 18
+  const svgHeight = 240
+  const padTop = 16
+  const padBottom = 16
 
   const patrimonyCoords = patrimonySeries.map((point, index) => {
     const xPercent =
@@ -545,8 +609,13 @@ export default function DashboardPage({
     Number(p.invested),
     Number(p.totalValue),
   ])
-  const invMinVal = allInvNumbers.length > 0 ? Math.min(0, ...allInvNumbers) : 0
-  const invMaxVal = allInvNumbers.length > 0 ? Math.max(...allInvNumbers) : 0
+  const rawInvMinVal =
+    allInvNumbers.length > 0 ? Math.min(0, ...allInvNumbers) : 0
+  const rawInvMaxVal =
+    allInvNumbers.length > 0 ? Math.max(0, ...allInvNumbers) : 0
+  const invScale = computeNiceScale(rawInvMinVal, rawInvMaxVal, 4)
+  const invMinVal = invScale.min
+  const invMaxVal = invScale.max
   const invRange = invMaxVal - invMinVal
 
   const investmentCoords = invSeries.map((pt, index) => {
@@ -871,115 +940,117 @@ export default function DashboardPage({
           </div>
         ) : (
           <div className="patrimony-chart-wrapper">
-            <div className="chart-scroll-x">
-              <div
-                style={{
-                  minWidth:
-                    patrimonyCoords.length > 10
-                      ? `${patrimonyCoords.length * 64}px`
-                      : undefined,
-                }}
-              >
-                <div className="patrimony-chart-stage">
-                  <svg
-                    className="patrimony-svg"
-                    viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-                    preserveAspectRatio="none"
-                  >
-                    <defs>
-                      <linearGradient
-                        id="patrimonyAreaGrad"
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="1"
-                      >
-                        <stop offset="0%" stopColor="#7569e8" stopOpacity="0.38" />
-                        <stop offset="100%" stopColor="#7569e8" stopOpacity="0.0" />
-                      </linearGradient>
-                    </defs>
+            <div className="chart-with-yaxis">
+              <div className="chart-yaxis">
+                {patrimonyScale.ticks.map((tick, idx) => (
+                  <span key={idx}>{formatCompactCurrency(tick)}</span>
+                ))}
+              </div>
 
-                    <line
-                      x1={0}
-                      y1={padTop}
-                      x2={svgWidth}
-                      y2={padTop}
-                      stroke="rgba(255,255,255,0.05)"
-                      strokeDasharray="4 4"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                    <line
-                      x1={0}
-                      y1={svgHeight / 2}
-                      x2={svgWidth}
-                      y2={svgHeight / 2}
-                      stroke="rgba(255,255,255,0.05)"
-                      strokeDasharray="4 4"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                    <line
-                      x1={0}
-                      y1={svgHeight - padBottom}
-                      x2={svgWidth}
-                      y2={svgHeight - padBottom}
-                      stroke="rgba(255,255,255,0.08)"
-                      vectorEffect="non-scaling-stroke"
-                    />
-
-                    {patrimonyAreaPath && (
-                      <path d={patrimonyAreaPath} fill="url(#patrimonyAreaGrad)" />
-                    )}
-
-                    {patrimonyLinePath && (
-                      <path
-                        d={patrimonyLinePath}
-                        fill="none"
-                        stroke="#a69cff"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    )}
-                  </svg>
-
-                  {patrimonyCoords.map((pt, index) => {
-                    const isSelected = index === activePatrimonyIdx
-
-                    return (
-                      <button
-                        key={`${pt.year}-${pt.month}`}
-                        type="button"
-                        className={`patrimony-dot ${isSelected ? 'selected' : ''}`}
-                        style={{
-                          left: `${pt.xPercent}%`,
-                          top: `${pt.yPercent}%`,
-                        }}
-                        onMouseEnter={() => setSelectedPatrimonyIndex(index)}
-                        onClick={() => setSelectedPatrimonyIndex(index)}
-                        title={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
-                        aria-label={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
-                      />
-                    )
-                  })}
-                </div>
-
+              <div className="chart-scroll-x">
                 <div
-                  className="patrimony-axis-labels"
                   style={{
-                    gridTemplateColumns: `repeat(${Math.max(1, patrimonyCoords.length)}, minmax(0, 1fr))`,
+                    minWidth:
+                      patrimonyCoords.length > 10
+                        ? `${patrimonyCoords.length * 64}px`
+                        : undefined,
                   }}
                 >
-                  {patrimonyCoords.map((pt, index) => (
-                    <span
-                      key={`${pt.year}-${pt.month}`}
-                      className={index === activePatrimonyIdx ? 'selected' : ''}
-                      onMouseEnter={() => setSelectedPatrimonyIndex(index)}
-                      onClick={() => setSelectedPatrimonyIndex(index)}
+                  <div className="patrimony-chart-stage">
+                    <svg
+                      className="patrimony-svg"
+                      viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                      preserveAspectRatio="none"
                     >
-                      {pt.label}
-                    </span>
-                  ))}
+                      <defs>
+                        <linearGradient
+                          id="patrimonyAreaGrad"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop offset="0%" stopColor="#7569e8" stopOpacity="0.38" />
+                          <stop offset="100%" stopColor="#7569e8" stopOpacity="0.0" />
+                        </linearGradient>
+                      </defs>
+
+                      {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+                        const yLine =
+                          padTop + ratio * (svgHeight - padTop - padBottom)
+                        return (
+                          <line
+                            key={ratio}
+                            x1={0}
+                            y1={yLine}
+                            x2={svgWidth}
+                            y2={yLine}
+                            stroke={
+                              ratio === 1
+                                ? 'rgba(255,255,255,0.10)'
+                                : 'rgba(255,255,255,0.05)'
+                            }
+                            strokeDasharray={ratio === 1 ? undefined : '4 4'}
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        )
+                      })}
+
+                      {patrimonyAreaPath && (
+                        <path d={patrimonyAreaPath} fill="url(#patrimonyAreaGrad)" />
+                      )}
+
+                      {patrimonyLinePath && (
+                        <path
+                          d={patrimonyLinePath}
+                          fill="none"
+                          stroke="#a69cff"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      )}
+                    </svg>
+
+                    {patrimonyCoords.map((pt, index) => {
+                      const isSelected = index === activePatrimonyIdx
+
+                      return (
+                        <button
+                          key={`${pt.year}-${pt.month}`}
+                          type="button"
+                          className={`patrimony-dot ${isSelected ? 'selected' : ''}`}
+                          style={{
+                            left: `${pt.xPercent}%`,
+                            top: `${pt.yPercent}%`,
+                          }}
+                          onMouseEnter={() => setSelectedPatrimonyIndex(index)}
+                          onClick={() => setSelectedPatrimonyIndex(index)}
+                          title={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
+                          aria-label={`${pt.fullLabel}: ${formatCurrency(pt.val)}`}
+                        />
+                      )
+                    })}
+                  </div>
+
+                  <div
+                    className="patrimony-axis-labels"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.max(1, patrimonyCoords.length)}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {patrimonyCoords.map((pt, index) => (
+                      <span
+                        key={`${pt.year}-${pt.month}`}
+                        className={index === activePatrimonyIdx ? 'selected' : ''}
+                        onMouseEnter={() => setSelectedPatrimonyIndex(index)}
+                        onClick={() => setSelectedPatrimonyIndex(index)}
+                      >
+                        {pt.label}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1112,141 +1183,143 @@ export default function DashboardPage({
             </div>
 
             <div className="patrimony-chart-wrapper">
-              <div className="chart-scroll-x">
-                <div
-                  style={{
-                    minWidth:
-                      investmentCoords.length > 10
-                        ? `${investmentCoords.length * 64}px`
-                        : undefined,
-                  }}
-                >
-                  <div className="patrimony-chart-stage">
-                    <svg
-                      className="patrimony-svg"
-                      viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-                      preserveAspectRatio="none"
-                    >
-                      <defs>
-                        <linearGradient
-                          id="dashInvTotalGrad"
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop
-                            offset="0%"
-                            stopColor="#55d6a0"
-                            stopOpacity="0.30"
-                          />
-                          <stop
-                            offset="100%"
-                            stopColor="#55d6a0"
-                            stopOpacity="0.0"
-                          />
-                        </linearGradient>
-                      </defs>
+              <div className="chart-with-yaxis">
+                <div className="chart-yaxis">
+                  {invScale.ticks.map((tick, idx) => (
+                    <span key={idx}>{formatCompactCurrency(tick)}</span>
+                  ))}
+                </div>
 
-                      <line
-                        x1={0}
-                        y1={padTop}
-                        x2={svgWidth}
-                        y2={padTop}
-                        stroke="rgba(255,255,255,0.05)"
-                        strokeDasharray="4 4"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                      <line
-                        x1={0}
-                        y1={svgHeight / 2}
-                        x2={svgWidth}
-                        y2={svgHeight / 2}
-                        stroke="rgba(255,255,255,0.05)"
-                        strokeDasharray="4 4"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                      <line
-                        x1={0}
-                        y1={svgHeight - padBottom}
-                        x2={svgWidth}
-                        y2={svgHeight - padBottom}
-                        stroke="rgba(255,255,255,0.08)"
-                        vectorEffect="non-scaling-stroke"
-                      />
-
-                      {invTotalAreaPath && (
-                        <path
-                          d={invTotalAreaPath}
-                          fill="url(#dashInvTotalGrad)"
-                        />
-                      )}
-
-                      {invInvestedLinePath && (
-                        <path
-                          d={invInvestedLinePath}
-                          fill="none"
-                          stroke="#8e84f6"
-                          strokeWidth="2"
-                          strokeDasharray="5 4"
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      )}
-
-                      {invTotalLinePath && (
-                        <path
-                          d={invTotalLinePath}
-                          fill="none"
-                          stroke="#55d6a0"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      )}
-                    </svg>
-
-                    {investmentCoords.map((pt, index) => {
-                      const isSelected = index === activeInvestmentIdx
-
-                      return (
-                        <button
-                          key={`${pt.year}-${pt.month}`}
-                          type="button"
-                          className={`patrimony-dot dashboard-inv-dot-total ${
-                            isSelected ? 'selected' : ''
-                          }`}
-                          style={{
-                            left: `${pt.xPercent}%`,
-                            top: `${pt.yTotalPercent}%`,
-                          }}
-                          onMouseEnter={() => setSelectedInvestmentIndex(index)}
-                          onClick={() => setSelectedInvestmentIndex(index)}
-                          title={`${pt.fullLabel} — Total: ${formatCurrency(pt.totalNum)} | Investido: ${formatCurrency(pt.investedNum)} | Rendeu: ${formatSignedCurrency(pt.yieldNum)}`}
-                          aria-label={`${pt.fullLabel}: ${formatCurrency(pt.totalNum)}`}
-                        />
-                      )
-                    })}
-                  </div>
-
+                <div className="chart-scroll-x">
                   <div
-                    className="patrimony-axis-labels"
                     style={{
-                      gridTemplateColumns: `repeat(${Math.max(1, investmentCoords.length)}, minmax(0, 1fr))`,
+                      minWidth:
+                        investmentCoords.length > 10
+                          ? `${investmentCoords.length * 64}px`
+                          : undefined,
                     }}
                   >
-                    {investmentCoords.map((pt, index) => (
-                      <span
-                        key={`${pt.year}-${pt.month}`}
-                        className={
-                          index === activeInvestmentIdx ? 'selected' : ''
-                        }
-                        onMouseEnter={() => setSelectedInvestmentIndex(index)}
-                        onClick={() => setSelectedInvestmentIndex(index)}
+                    <div className="patrimony-chart-stage">
+                      <svg
+                        className="patrimony-svg"
+                        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                        preserveAspectRatio="none"
                       >
-                        {pt.label}
-                      </span>
-                    ))}
+                        <defs>
+                          <linearGradient
+                            id="dashInvTotalGrad"
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                          >
+                            <stop
+                              offset="0%"
+                              stopColor="#55d6a0"
+                              stopOpacity="0.30"
+                            />
+                            <stop
+                              offset="100%"
+                              stopColor="#55d6a0"
+                              stopOpacity="0.0"
+                            />
+                          </linearGradient>
+                        </defs>
+
+                        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+                          const yLine =
+                            padTop + ratio * (svgHeight - padTop - padBottom)
+                          return (
+                            <line
+                              key={ratio}
+                              x1={0}
+                              y1={yLine}
+                              x2={svgWidth}
+                              y2={yLine}
+                              stroke={
+                                ratio === 1
+                                  ? 'rgba(255,255,255,0.10)'
+                                  : 'rgba(255,255,255,0.05)'
+                              }
+                              strokeDasharray={ratio === 1 ? undefined : '4 4'}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          )
+                        })}
+
+                        {invTotalAreaPath && (
+                          <path
+                            d={invTotalAreaPath}
+                            fill="url(#dashInvTotalGrad)"
+                          />
+                        )}
+
+                        {invInvestedLinePath && (
+                          <path
+                            d={invInvestedLinePath}
+                            fill="none"
+                            stroke="#8e84f6"
+                            strokeWidth="2"
+                            strokeDasharray="5 4"
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        )}
+
+                        {invTotalLinePath && (
+                          <path
+                            d={invTotalLinePath}
+                            fill="none"
+                            stroke="#55d6a0"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        )}
+                      </svg>
+
+                      {investmentCoords.map((pt, index) => {
+                        const isSelected = index === activeInvestmentIdx
+
+                        return (
+                          <button
+                            key={`${pt.year}-${pt.month}`}
+                            type="button"
+                            className={`patrimony-dot dashboard-inv-dot-total ${
+                              isSelected ? 'selected' : ''
+                            }`}
+                            style={{
+                              left: `${pt.xPercent}%`,
+                              top: `${pt.yTotalPercent}%`,
+                            }}
+                            onMouseEnter={() => setSelectedInvestmentIndex(index)}
+                            onClick={() => setSelectedInvestmentIndex(index)}
+                            title={`${pt.fullLabel} — Total: ${formatCurrency(pt.totalNum)} | Investido: ${formatCurrency(pt.investedNum)} | Rendeu: ${formatSignedCurrency(pt.yieldNum)}`}
+                            aria-label={`${pt.fullLabel}: ${formatCurrency(pt.totalNum)}`}
+                          />
+                        )
+                      })}
+                    </div>
+
+                    <div
+                      className="patrimony-axis-labels"
+                      style={{
+                        gridTemplateColumns: `repeat(${Math.max(1, investmentCoords.length)}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {investmentCoords.map((pt, index) => (
+                        <span
+                          key={`${pt.year}-${pt.month}`}
+                          className={
+                            index === activeInvestmentIdx ? 'selected' : ''
+                          }
+                          onMouseEnter={() => setSelectedInvestmentIndex(index)}
+                          onClick={() => setSelectedInvestmentIndex(index)}
+                        >
+                          {pt.label}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1335,53 +1408,61 @@ export default function DashboardPage({
             </div>
           ) : (
             <div className="bar-chart-wrapper">
-              <div className="chart-scroll-x">
-                <div
-                  className="bar-chart-bars"
-                  style={{
-                    gridTemplateColumns: `repeat(${Math.max(1, chartSeries.length)}, minmax(0, 1fr))`,
-                    minWidth:
-                      chartSeries.length > 10
-                        ? `${chartSeries.length * 64}px`
-                        : undefined,
-                  }}
-                >
-                  {chartSeries.map((point, index) => {
-                    const incomeVal = Number(point.income)
-                    const expenseVal = Number(point.expense)
-                    const incomeHeight =
-                      maxChartValue > 0
-                        ? Math.max((incomeVal / maxChartValue) * 100, incomeVal > 0 ? 4 : 2)
-                        : 2
-                    const expenseHeight =
-                      maxChartValue > 0
-                        ? Math.max((expenseVal / maxChartValue) * 100, expenseVal > 0 ? 4 : 2)
-                        : 2
-                    const isSelected =
-                      (selectedBarIndex ?? chartSeries.length - 1) === index
+              <div className="chart-with-yaxis">
+                <div className="chart-yaxis bar-yaxis">
+                  {barScale.ticks.map((tick, idx) => (
+                    <span key={idx}>{formatCompactCurrency(tick)}</span>
+                  ))}
+                </div>
 
-                    return (
-                      <div
-                        key={`${point.year}-${point.month}`}
-                        className={`bar-chart-column ${isSelected ? 'selected' : ''}`}
-                        onMouseEnter={() => setSelectedBarIndex(index)}
-                        onClick={() => setSelectedBarIndex(index)}
-                        title={`${point.fullLabel} — Receitas: ${formatCurrency(incomeVal)} | Despesas: ${formatCurrency(expenseVal)}`}
-                      >
-                        <div className="bar-pair">
-                          <div
-                            className="bar income"
-                            style={{ height: `${incomeHeight}%` }}
-                          />
-                          <div
-                            className="bar expense"
-                            style={{ height: `${expenseHeight}%` }}
-                          />
+                <div className="chart-scroll-x">
+                  <div
+                    className="bar-chart-bars"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.max(1, chartSeries.length)}, minmax(0, 1fr))`,
+                      minWidth:
+                        chartSeries.length > 10
+                          ? `${chartSeries.length * 64}px`
+                          : undefined,
+                    }}
+                  >
+                    {chartSeries.map((point, index) => {
+                      const incomeVal = Number(point.income)
+                      const expenseVal = Number(point.expense)
+                      const incomeHeight =
+                        barScale.max > 0 && incomeVal > 0
+                          ? Math.min(100, (incomeVal / barScale.max) * 100)
+                          : 0
+                      const expenseHeight =
+                        barScale.max > 0 && expenseVal > 0
+                          ? Math.min(100, (expenseVal / barScale.max) * 100)
+                          : 0
+                      const isSelected =
+                        (selectedBarIndex ?? chartSeries.length - 1) === index
+
+                      return (
+                        <div
+                          key={`${point.year}-${point.month}`}
+                          className={`bar-chart-column ${isSelected ? 'selected' : ''}`}
+                          onMouseEnter={() => setSelectedBarIndex(index)}
+                          onClick={() => setSelectedBarIndex(index)}
+                          title={`${point.fullLabel} — Receitas: ${formatCurrency(incomeVal)} | Despesas: ${formatCurrency(expenseVal)}`}
+                        >
+                          <div className="bar-pair">
+                            <div
+                              className={`bar income ${incomeVal === 0 ? 'zero' : ''}`}
+                              style={{ height: `${incomeHeight}%` }}
+                            />
+                            <div
+                              className={`bar expense ${expenseVal === 0 ? 'zero' : ''}`}
+                              style={{ height: `${expenseHeight}%` }}
+                            />
+                          </div>
+                          <span className="bar-month-label">{point.label}</span>
                         </div>
-                        <span className="bar-month-label">{point.label}</span>
-                      </div>
-                    )
-                  })}
+                      )
+                    })}
+                  </div>
                 </div>
               </div>
 

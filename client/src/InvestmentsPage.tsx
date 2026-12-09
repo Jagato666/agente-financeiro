@@ -80,6 +80,60 @@ function formatSignedCurrency(value: number) {
   return formatCurrency(value)
 }
 
+function formatCompactCurrency(value: number) {
+  const abs = Math.abs(value)
+  const sign = value < 0 ? '-' : ''
+
+  if (abs >= 1_000_000_000) {
+    return `${sign}R$ ${(abs / 1_000_000_000).toFixed(1).replace('.', ',')} bi`
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}R$ ${(abs / 1_000_000).toFixed(1).replace('.', ',')} mi`
+  }
+  if (abs >= 1_000) {
+    const val = abs / 1_000
+    const formatted =
+      val >= 100 ? Math.round(val).toString() : val.toFixed(1).replace('.', ',')
+    return `${sign}R$ ${formatted.replace(',0', '')} mil`
+  }
+  return `${sign}R$ ${Math.round(abs)}`
+}
+
+function computeNiceScale(minVal: number, maxVal: number, steps = 4) {
+  const safeMin = Math.min(0, minVal)
+  const safeMax = Math.max(0, maxVal)
+
+  if (safeMin === 0 && safeMax === 0) {
+    return { min: 0, max: 100, ticks: [100, 75, 50, 25, 0] }
+  }
+
+  const rawRange = safeMax - safeMin
+  const roughStep = rawRange / steps
+  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)))
+  const residual = roughStep / magnitude
+  const niceResidual =
+    residual <= 1
+      ? 1
+      : residual <= 2
+        ? 2
+        : residual <= 2.5
+          ? 2.5
+          : residual <= 5
+            ? 5
+            : 10
+
+  const step = niceResidual * magnitude
+  const niceMin = safeMin < 0 ? Math.floor(safeMin / step) * step : 0
+  const niceMax = Math.max(step * steps, Math.ceil(safeMax / step) * step)
+  const actualStep = (niceMax - niceMin) / steps
+
+  const ticks: number[] = []
+  for (let i = steps; i >= 0; i--) {
+    ticks.push(niceMin + actualStep * i)
+  }
+  return { min: niceMin, max: niceMax, ticks }
+}
+
 function getTodayInputDate() {
   const now = new Date()
   const y = now.getFullYear()
@@ -435,18 +489,21 @@ export default function InvestmentsPage({
     )
 
   const svgWidth = 600
-  const svgHeight = 160
-  const padTop = 20
-  const padBottom = 18
+  const svgHeight = 240
+  const padTop = 16
+  const padBottom = 16
 
   const allSeriesNumbers = chartSeries.flatMap((p) => [
     Number(p.invested),
     Number(p.totalValue),
   ])
-  const minVal =
+  const rawMinVal =
     allSeriesNumbers.length > 0 ? Math.min(0, ...allSeriesNumbers) : 0
-  const maxVal =
-    allSeriesNumbers.length > 0 ? Math.max(...allSeriesNumbers) : 0
+  const rawMaxVal =
+    allSeriesNumbers.length > 0 ? Math.max(0, ...allSeriesNumbers) : 0
+  const invScale = computeNiceScale(rawMinVal, rawMaxVal, 4)
+  const minVal = invScale.min
+  const maxVal = invScale.max
   const range = maxVal - minVal
 
   const chartCoords = chartSeries.map((pt, index) => {
@@ -651,119 +708,123 @@ export default function InvestmentsPage({
             </div>
 
             <div className="patrimony-chart-wrapper">
-              <div className="patrimony-chart-stage">
-                <svg
-                  className="patrimony-svg"
-                  viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-                  preserveAspectRatio="none"
-                >
-                  <defs>
-                    <linearGradient
-                      id="invTotalGrad"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
+              <div className="chart-with-yaxis">
+                <div className="chart-yaxis">
+                  {invScale.ticks.map((tick, idx) => (
+                    <span key={idx}>{formatCompactCurrency(tick)}</span>
+                  ))}
+                </div>
+
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="patrimony-chart-stage">
+                    <svg
+                      className="patrimony-svg"
+                      viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                      preserveAspectRatio="none"
                     >
-                      <stop offset="0%" stopColor="#55d6a0" stopOpacity="0.30" />
-                      <stop offset="100%" stopColor="#55d6a0" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
+                      <defs>
+                        <linearGradient
+                          id="invTotalGrad"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop offset="0%" stopColor="#55d6a0" stopOpacity="0.30" />
+                          <stop offset="100%" stopColor="#55d6a0" stopOpacity="0.0" />
+                        </linearGradient>
+                      </defs>
 
-                  <line
-                    x1={0}
-                    y1={padTop}
-                    x2={svgWidth}
-                    y2={padTop}
-                    stroke="rgba(255,255,255,0.05)"
-                    strokeDasharray="4 4"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <line
-                    x1={0}
-                    y1={svgHeight / 2}
-                    x2={svgWidth}
-                    y2={svgHeight / 2}
-                    stroke="rgba(255,255,255,0.05)"
-                    strokeDasharray="4 4"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <line
-                    x1={0}
-                    y1={svgHeight - padBottom}
-                    x2={svgWidth}
-                    y2={svgHeight - padBottom}
-                    stroke="rgba(255,255,255,0.08)"
-                    vectorEffect="non-scaling-stroke"
-                  />
+                      {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+                        const yLine =
+                          padTop + ratio * (svgHeight - padTop - padBottom)
+                        return (
+                          <line
+                            key={ratio}
+                            x1={0}
+                            y1={yLine}
+                            x2={svgWidth}
+                            y2={yLine}
+                            stroke={
+                              ratio === 1
+                                ? 'rgba(255,255,255,0.10)'
+                                : 'rgba(255,255,255,0.05)'
+                            }
+                            strokeDasharray={ratio === 1 ? undefined : '4 4'}
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        )
+                      })}
 
-                  {totalAreaPath && (
-                    <path d={totalAreaPath} fill="url(#invTotalGrad)" />
-                  )}
+                      {totalAreaPath && (
+                        <path d={totalAreaPath} fill="url(#invTotalGrad)" />
+                      )}
 
-                  {investedLinePath && (
-                    <path
-                      d={investedLinePath}
-                      fill="none"
-                      stroke="#8e84f6"
-                      strokeWidth="2"
-                      strokeDasharray="5 4"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  )}
+                      {investedLinePath && (
+                        <path
+                          d={investedLinePath}
+                          fill="none"
+                          stroke="#8e84f6"
+                          strokeWidth="2"
+                          strokeDasharray="5 4"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      )}
 
-                  {totalLinePath && (
-                    <path
-                      d={totalLinePath}
-                      fill="none"
-                      stroke="#55d6a0"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  )}
-                </svg>
+                      {totalLinePath && (
+                        <path
+                          d={totalLinePath}
+                          fill="none"
+                          stroke="#55d6a0"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      )}
+                    </svg>
 
-                {chartCoords.map((pt, index) => {
-                  const isSelected = index === activePointIdx
+                    {chartCoords.map((pt, index) => {
+                      const isSelected = index === activePointIdx
 
-                  return (
-                    <button
-                      key={`${pt.year}-${pt.month}`}
-                      type="button"
-                      className={`patrimony-dot investment-dot-total ${
-                        isSelected ? 'selected' : ''
-                      }`}
-                      style={{
-                        left: `${pt.xPercent}%`,
-                        top: `${pt.yTotalPercent}%`,
-                      }}
-                      onMouseEnter={() => setSelectedChartIndex(index)}
-                      onClick={() => setSelectedChartIndex(index)}
-                      title={`${pt.fullLabel} — Total: ${formatCurrency(pt.totalNum)} | Investido: ${formatCurrency(pt.investedNum)} | Rendeu: ${formatSignedCurrency(pt.yieldNum)}`}
-                      aria-label={`${pt.fullLabel}: ${formatCurrency(pt.totalNum)}`}
-                    />
-                  )
-                })}
-              </div>
+                      return (
+                        <button
+                          key={`${pt.year}-${pt.month}`}
+                          type="button"
+                          className={`patrimony-dot investment-dot-total ${
+                            isSelected ? 'selected' : ''
+                          }`}
+                          style={{
+                            left: `${pt.xPercent}%`,
+                            top: `${pt.yTotalPercent}%`,
+                          }}
+                          onMouseEnter={() => setSelectedChartIndex(index)}
+                          onClick={() => setSelectedChartIndex(index)}
+                          title={`${pt.fullLabel} — Total: ${formatCurrency(pt.totalNum)} | Investido: ${formatCurrency(pt.investedNum)} | Rendeu: ${formatSignedCurrency(pt.yieldNum)}`}
+                          aria-label={`${pt.fullLabel}: ${formatCurrency(pt.totalNum)}`}
+                        />
+                      )
+                    })}
+                  </div>
 
-              <div
-                className="patrimony-axis-labels"
-                style={{
-                  gridTemplateColumns: `repeat(${Math.max(1, chartCoords.length)}, minmax(0, 1fr))`,
-                }}
-              >
-                {chartCoords.map((pt, index) => (
-                  <span
-                    key={`${pt.year}-${pt.month}`}
-                    className={index === activePointIdx ? 'selected' : ''}
-                    onMouseEnter={() => setSelectedChartIndex(index)}
-                    onClick={() => setSelectedChartIndex(index)}
+                  <div
+                    className="patrimony-axis-labels"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.max(1, chartCoords.length)}, minmax(0, 1fr))`,
+                    }}
                   >
-                    {pt.label}
-                  </span>
-                ))}
+                    {chartCoords.map((pt, index) => (
+                      <span
+                        key={`${pt.year}-${pt.month}`}
+                        className={index === activePointIdx ? 'selected' : ''}
+                        onMouseEnter={() => setSelectedChartIndex(index)}
+                        onClick={() => setSelectedChartIndex(index)}
+                      >
+                        {pt.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {activePoint && (
