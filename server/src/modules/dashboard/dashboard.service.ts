@@ -219,21 +219,62 @@ export async function getDashboardSummary(
   let previousMonthIncome = new Prisma.Decimal(0);
   let previousMonthExpense = new Prisma.Decimal(0);
 
-  const monthlyBuckets = Array.from({ length: periodMonths }, (_, index) => {
-    const offset = index - (periodMonths - 1);
-    const start = new Date(currentYear, currentMonth + offset, 1, 0, 0, 0, 0);
-    const end = new Date(currentYear, currentMonth + offset + 1, 1, 0, 0, 0, 0);
+  // Determinar o último mês a incluir (mês atual ou maior mês com movimentação registrada, limitado a +36 meses)
+  const currentMonthIndex = currentYear * 12 + currentMonth;
+  const maxAllowedFutureMonthIndex = currentMonthIndex + 36;
+  let latestMonthIndex = currentMonthIndex;
+
+  const trackMonthDate = (date: Date | null | undefined) => {
+    if (!date) return;
+    const idx = date.getFullYear() * 12 + date.getMonth();
+    if (idx > latestMonthIndex && idx <= maxAllowedFutureMonthIndex) {
+      latestMonthIndex = idx;
+    }
+  };
+
+  for (const tx of transactions) {
+    if (tx.status === "PAID") {
+      trackMonthDate(tx.paidAt ?? tx.createdAt);
+    }
+  }
+  for (const account of accounts) {
+    if (!account.isActive || isProtectedInvestmentsAccount(account)) continue;
+    for (const entry of account.ledgerEntries) {
+      trackMonthDate(entry.occurredAt);
+    }
+  }
+  for (const asset of investmentAssets) {
+    for (const op of asset.operations) {
+      trackMonthDate(op.operatedAt);
+    }
+  }
+
+  const firstMonthIndex = currentMonthIndex - (periodMonths - 1);
+  const totalBucketsCount = latestMonthIndex - firstMonthIndex + 1;
+  const previousMonthIndex = currentMonthIndex - 1;
+  const spansMultipleYears =
+    Math.floor(firstMonthIndex / 12) !== Math.floor(latestMonthIndex / 12);
+
+  const monthlyBuckets = Array.from({ length: totalBucketsCount }, (_, index) => {
+    const absMonthIndex = firstMonthIndex + index;
+    const bucketYear = Math.floor(absMonthIndex / 12);
+    const bucketMonth = ((absMonthIndex % 12) + 12) % 12;
+    const start = new Date(bucketYear, bucketMonth, 1, 0, 0, 0, 0);
+    const end = new Date(bucketYear, bucketMonth + 1, 1, 0, 0, 0, 0);
     const shortMonth = MONTH_SHORT_NAMES[start.getMonth()];
     const shortYear = String(start.getFullYear()).slice(-2);
 
     return {
       month: start.getMonth() + 1,
       year: start.getFullYear(),
-      label: periodMonths > 6 ? `${shortMonth}/${shortYear}` : shortMonth,
+      label:
+        periodMonths > 6 || spansMultipleYears
+          ? `${shortMonth}/${shortYear}`
+          : shortMonth,
       fullLabel: formatMonthLabel(start),
       start,
       end,
-      isPreviousMonth: index === periodMonths - 2,
+      isPreviousMonth: absMonthIndex === previousMonthIndex,
       hasTransactionActivity: false,
       income: new Prisma.Decimal(0),
       expense: new Prisma.Decimal(0)
@@ -241,6 +282,7 @@ export async function getDashboardSummary(
   });
 
   const periodStart = monthlyBuckets[0].start;
+  const periodEnd = monthlyBuckets[monthlyBuckets.length - 1].end;
   const categoryExpensesMap = new Map<
     string,
     {
@@ -255,7 +297,7 @@ export async function getDashboardSummary(
     if (tx.status === "PAID") {
       const effectiveDate = tx.paidAt ?? tx.createdAt;
 
-      if (effectiveDate >= periodStart && effectiveDate < startOfNextMonth) {
+      if (effectiveDate >= periodStart && effectiveDate < periodEnd) {
         const bucket = monthlyBuckets.find(
           (item) => effectiveDate >= item.start && effectiveDate < item.end
         );
