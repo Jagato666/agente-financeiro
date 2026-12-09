@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://agente-financeiro-api.onrender.com/api/:path*"
+      "destination": "https://agente-financeiro-api-o084.onrender.com/api/:path*"
     }
   ]
 }
