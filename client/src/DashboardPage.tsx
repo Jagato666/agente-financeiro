@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
 import './Dashboard.css'
+import {
+  computeAdaptiveBarChart,
+  computeAdaptiveLineChart,
+  formatCompactCurrency,
+} from './chartScale'
 
 type DashboardAccount = {
   id: string
@@ -167,66 +172,6 @@ function formatCurrency(value: number) {
 function formatSignedCurrency(value: number) {
   if (value > 0) return `+${formatCurrency(value)}`
   return formatCurrency(value)
-}
-
-function formatCompactCurrency(value: number) {
-  const abs = Math.abs(value)
-  const sign = value < 0 ? '-' : ''
-
-  if (abs >= 1_000_000_000) {
-    return `${sign}R$ ${(abs / 1_000_000_000).toFixed(1).replace('.', ',')} bi`
-  }
-  if (abs >= 1_000_000) {
-    return `${sign}R$ ${(abs / 1_000_000).toFixed(1).replace('.', ',')} mi`
-  }
-  if (abs >= 1_000) {
-    const val = abs / 1_000
-    const formatted =
-      val >= 100 ? Math.round(val).toString() : val.toFixed(1).replace('.', ',')
-    return `${sign}R$ ${formatted.replace(',0', '')} mil`
-  }
-  return `${sign}R$ ${Math.round(abs)}`
-}
-
-function computeNiceScale(minVal: number, maxVal: number, steps = 4) {
-  const safeMin = Math.min(0, minVal)
-  const safeMax = Math.max(0, maxVal)
-
-  if (safeMin === 0 && safeMax === 0) {
-    return {
-      min: 0,
-      max: 100,
-      ticks: [100, 75, 50, 25, 0],
-    }
-  }
-
-  const rawRange = safeMax - safeMin
-  const roughStep = rawRange / steps
-  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)))
-  const residual = roughStep / magnitude
-
-  const niceResidual =
-    residual <= 1
-      ? 1
-      : residual <= 2
-        ? 2
-        : residual <= 2.5
-          ? 2.5
-          : residual <= 5
-            ? 5
-            : 10
-
-  const step = niceResidual * magnitude
-  const niceMin = safeMin < 0 ? Math.floor(safeMin / step) * step : 0
-  const niceMax = Math.max(step * steps, Math.ceil(safeMax / step) * step)
-
-  const ticks: number[] = []
-  const actualStep = (niceMax - niceMin) / steps
-  for (let i = steps; i >= 0; i--) {
-    ticks.push(niceMin + actualStep * i)
-  }
-
-  return { min: niceMin, max: niceMax, ticks }
 }
 
 function formatDateUtc(value: string | null) {
@@ -503,11 +448,14 @@ export default function DashboardPage({
     : null
 
   const chartSeries = data?.incomeVsExpenseChart ?? []
-  const maxChartValue = chartSeries.reduce((max, item) => {
-    return Math.max(max, Number(item.income), Number(item.expense))
-  }, 0)
+  const allBarValues = chartSeries.flatMap((item) => [
+    Number(item.income),
+    Number(item.expense),
+  ])
+  const maxChartValue =
+    allBarValues.length > 0 ? Math.max(...allBarValues) : 0
   const hasChartData = maxChartValue > 0
-  const barScale = computeNiceScale(0, maxChartValue, 4)
+  const barScale = computeAdaptiveBarChart(allBarValues)
   const activeBarPoint =
     chartSeries[selectedBarIndex ?? chartSeries.length - 1] ?? null
 
@@ -520,14 +468,10 @@ export default function DashboardPage({
   const patrimony = data?.patrimonyEvolution
   const patrimonySeries = patrimony?.series ?? []
   const patrimonyValues = patrimonySeries.map((p) => Number(p.totalPatrimony))
-  const rawMinPatrimony =
-    patrimonyValues.length > 0 ? Math.min(0, ...patrimonyValues) : 0
-  const rawMaxPatrimony =
-    patrimonyValues.length > 0 ? Math.max(0, ...patrimonyValues) : 0
-  const patrimonyScale = computeNiceScale(rawMinPatrimony, rawMaxPatrimony, 4)
+  const patrimonyScale = computeAdaptiveLineChart(patrimonyValues)
   const minPatrimony = patrimonyScale.min
-  const maxPatrimony = patrimonyScale.max
-  const patrimonyRange = maxPatrimony - minPatrimony
+  const patrimonyRange = patrimonyScale.range
+  const patrimonyHeight = patrimonyScale.height
   const hasAnyPatrimonyActivity =
     patrimonySeries.some(
       (p) =>
@@ -537,7 +481,6 @@ export default function DashboardPage({
     ) || activeAccountsCount > 0
 
   const svgWidth = 600
-  const svgHeight = 240
   const padTop = 16
   const padBottom = 16
 
@@ -550,11 +493,11 @@ export default function DashboardPage({
     const val = Number(point.totalPatrimony)
     const y =
       patrimonyRange === 0
-        ? svgHeight / 2
+        ? patrimonyHeight / 2
         : padTop +
           (1 - (val - minPatrimony) / patrimonyRange) *
-            (svgHeight - padTop - padBottom)
-    const yPercent = (y / svgHeight) * 100
+            (patrimonyHeight - padTop - padBottom)
+    const yPercent = (y / patrimonyHeight) * 100
 
     return { ...point, x, y, xPercent, yPercent, val }
   })
@@ -568,7 +511,7 @@ export default function DashboardPage({
 
   const patrimonyAreaPath =
     patrimonyCoords.length > 1
-      ? `${patrimonyLinePath} L ${patrimonyCoords[patrimonyCoords.length - 1].x} ${svgHeight - 4} L ${patrimonyCoords[0].x} ${svgHeight - 4} Z`
+      ? `${patrimonyLinePath} L ${patrimonyCoords[patrimonyCoords.length - 1].x} ${patrimonyHeight - padBottom} L ${patrimonyCoords[0].x} ${patrimonyHeight - padBottom} Z`
       : ''
 
   const activePatrimonyIdx =
@@ -609,14 +552,10 @@ export default function DashboardPage({
     Number(p.invested),
     Number(p.totalValue),
   ])
-  const rawInvMinVal =
-    allInvNumbers.length > 0 ? Math.min(0, ...allInvNumbers) : 0
-  const rawInvMaxVal =
-    allInvNumbers.length > 0 ? Math.max(0, ...allInvNumbers) : 0
-  const invScale = computeNiceScale(rawInvMinVal, rawInvMaxVal, 4)
+  const invScale = computeAdaptiveLineChart(allInvNumbers)
   const invMinVal = invScale.min
-  const invMaxVal = invScale.max
-  const invRange = invMaxVal - invMinVal
+  const invRange = invScale.range
+  const invHeight = invScale.height
 
   const investmentCoords = invSeries.map((pt, index) => {
     const xPercent =
@@ -628,9 +567,9 @@ export default function DashboardPage({
 
     const calcY = (val: number) =>
       invRange === 0
-        ? svgHeight / 2
+        ? invHeight / 2
         : padTop +
-          (1 - (val - invMinVal) / invRange) * (svgHeight - padTop - padBottom)
+          (1 - (val - invMinVal) / invRange) * (invHeight - padTop - padBottom)
 
     const yTotal = calcY(totalNum)
     const yInvested = calcY(investedNum)
@@ -640,7 +579,7 @@ export default function DashboardPage({
       x,
       xPercent,
       yTotal,
-      yTotalPercent: (yTotal / svgHeight) * 100,
+      yTotalPercent: (yTotal / invHeight) * 100,
       yInvested,
       totalNum,
       investedNum,
@@ -664,7 +603,7 @@ export default function DashboardPage({
 
   const invTotalAreaPath =
     investmentCoords.length > 1
-      ? `${invTotalLinePath} L ${investmentCoords[investmentCoords.length - 1].x} ${svgHeight - 4} L ${investmentCoords[0].x} ${svgHeight - 4} Z`
+      ? `${invTotalLinePath} L ${investmentCoords[investmentCoords.length - 1].x} ${invHeight - padBottom} L ${investmentCoords[0].x} ${invHeight - padBottom} Z`
       : ''
 
   const activeInvestmentIdx =
@@ -941,7 +880,10 @@ export default function DashboardPage({
         ) : (
           <div className="patrimony-chart-wrapper">
             <div className="chart-with-yaxis">
-              <div className="chart-yaxis">
+              <div
+                className="chart-yaxis"
+                style={{ height: `${patrimonyHeight}px` }}
+              >
                 {patrimonyScale.ticks.map((tick, idx) => (
                   <span key={idx}>{formatCompactCurrency(tick)}</span>
                 ))}
@@ -956,10 +898,13 @@ export default function DashboardPage({
                         : undefined,
                   }}
                 >
-                  <div className="patrimony-chart-stage">
+                  <div
+                    className="patrimony-chart-stage"
+                    style={{ height: `${patrimonyHeight}px` }}
+                  >
                     <svg
                       className="patrimony-svg"
-                      viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                      viewBox={`0 0 ${svgWidth} ${patrimonyHeight}`}
                       preserveAspectRatio="none"
                     >
                       <defs>
@@ -977,7 +922,8 @@ export default function DashboardPage({
 
                       {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
                         const yLine =
-                          padTop + ratio * (svgHeight - padTop - padBottom)
+                          padTop +
+                          ratio * (patrimonyHeight - padTop - padBottom)
                         return (
                           <line
                             key={ratio}
@@ -1184,7 +1130,10 @@ export default function DashboardPage({
 
             <div className="patrimony-chart-wrapper">
               <div className="chart-with-yaxis">
-                <div className="chart-yaxis">
+                <div
+                  className="chart-yaxis"
+                  style={{ height: `${invHeight}px` }}
+                >
                   {invScale.ticks.map((tick, idx) => (
                     <span key={idx}>{formatCompactCurrency(tick)}</span>
                   ))}
@@ -1199,10 +1148,13 @@ export default function DashboardPage({
                           : undefined,
                     }}
                   >
-                    <div className="patrimony-chart-stage">
+                    <div
+                      className="patrimony-chart-stage"
+                      style={{ height: `${invHeight}px` }}
+                    >
                       <svg
                         className="patrimony-svg"
-                        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                        viewBox={`0 0 ${svgWidth} ${invHeight}`}
                         preserveAspectRatio="none"
                       >
                         <defs>
@@ -1228,7 +1180,7 @@ export default function DashboardPage({
 
                         {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
                           const yLine =
-                            padTop + ratio * (svgHeight - padTop - padBottom)
+                            padTop + ratio * (invHeight - padTop - padBottom)
                           return (
                             <line
                               key={ratio}
@@ -1409,7 +1361,10 @@ export default function DashboardPage({
           ) : (
             <div className="bar-chart-wrapper">
               <div className="chart-with-yaxis">
-                <div className="chart-yaxis bar-yaxis">
+                <div
+                  className="chart-yaxis bar-yaxis"
+                  style={{ height: `${barScale.height}px` }}
+                >
                   {barScale.ticks.map((tick, idx) => (
                     <span key={idx}>{formatCompactCurrency(tick)}</span>
                   ))}
@@ -1448,7 +1403,10 @@ export default function DashboardPage({
                           onClick={() => setSelectedBarIndex(index)}
                           title={`${point.fullLabel} — Receitas: ${formatCurrency(incomeVal)} | Despesas: ${formatCurrency(expenseVal)}`}
                         >
-                          <div className="bar-pair">
+                          <div
+                            className="bar-pair"
+                            style={{ height: `${barScale.height}px` }}
+                          >
                             <div
                               className={`bar income ${incomeVal === 0 ? 'zero' : ''}`}
                               style={{ height: `${incomeHeight}%` }}
