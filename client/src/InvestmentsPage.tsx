@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import './Investments.css'
+import { computeAdaptiveLineChart, formatCompactCurrency } from './chartScale'
 
 type Account = {
   id: string
@@ -78,60 +79,6 @@ function formatCurrency(value: number) {
 function formatSignedCurrency(value: number) {
   if (value > 0) return `+${formatCurrency(value)}`
   return formatCurrency(value)
-}
-
-function formatCompactCurrency(value: number) {
-  const abs = Math.abs(value)
-  const sign = value < 0 ? '-' : ''
-
-  if (abs >= 1_000_000_000) {
-    return `${sign}R$ ${(abs / 1_000_000_000).toFixed(1).replace('.', ',')} bi`
-  }
-  if (abs >= 1_000_000) {
-    return `${sign}R$ ${(abs / 1_000_000).toFixed(1).replace('.', ',')} mi`
-  }
-  if (abs >= 1_000) {
-    const val = abs / 1_000
-    const formatted =
-      val >= 100 ? Math.round(val).toString() : val.toFixed(1).replace('.', ',')
-    return `${sign}R$ ${formatted.replace(',0', '')} mil`
-  }
-  return `${sign}R$ ${Math.round(abs)}`
-}
-
-function computeNiceScale(minVal: number, maxVal: number, steps = 4) {
-  const safeMin = Math.min(0, minVal)
-  const safeMax = Math.max(0, maxVal)
-
-  if (safeMin === 0 && safeMax === 0) {
-    return { min: 0, max: 100, ticks: [100, 75, 50, 25, 0] }
-  }
-
-  const rawRange = safeMax - safeMin
-  const roughStep = rawRange / steps
-  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)))
-  const residual = roughStep / magnitude
-  const niceResidual =
-    residual <= 1
-      ? 1
-      : residual <= 2
-        ? 2
-        : residual <= 2.5
-          ? 2.5
-          : residual <= 5
-            ? 5
-            : 10
-
-  const step = niceResidual * magnitude
-  const niceMin = safeMin < 0 ? Math.floor(safeMin / step) * step : 0
-  const niceMax = Math.max(step * steps, Math.ceil(safeMax / step) * step)
-  const actualStep = (niceMax - niceMin) / steps
-
-  const ticks: number[] = []
-  for (let i = steps; i >= 0; i--) {
-    ticks.push(niceMin + actualStep * i)
-  }
-  return { min: niceMin, max: niceMax, ticks }
 }
 
 function getTodayInputDate() {
@@ -489,7 +436,6 @@ export default function InvestmentsPage({
     )
 
   const svgWidth = 600
-  const svgHeight = 240
   const padTop = 16
   const padBottom = 16
 
@@ -497,14 +443,10 @@ export default function InvestmentsPage({
     Number(p.invested),
     Number(p.totalValue),
   ])
-  const rawMinVal =
-    allSeriesNumbers.length > 0 ? Math.min(0, ...allSeriesNumbers) : 0
-  const rawMaxVal =
-    allSeriesNumbers.length > 0 ? Math.max(0, ...allSeriesNumbers) : 0
-  const invScale = computeNiceScale(rawMinVal, rawMaxVal, 4)
+  const invScale = computeAdaptiveLineChart(allSeriesNumbers)
   const minVal = invScale.min
-  const maxVal = invScale.max
-  const range = maxVal - minVal
+  const range = invScale.range
+  const svgHeight = invScale.height
 
   const chartCoords = chartSeries.map((pt, index) => {
     const xPercent =
@@ -556,7 +498,7 @@ export default function InvestmentsPage({
 
   const totalAreaPath =
     chartCoords.length > 1
-      ? `${totalLinePath} L ${chartCoords[chartCoords.length - 1].x} ${svgHeight - 4} L ${chartCoords[0].x} ${svgHeight - 4} Z`
+      ? `${totalLinePath} L ${chartCoords[chartCoords.length - 1].x} ${svgHeight - padBottom} L ${chartCoords[0].x} ${svgHeight - padBottom} Z`
       : ''
 
   const activePointIdx =
@@ -709,14 +651,20 @@ export default function InvestmentsPage({
 
             <div className="patrimony-chart-wrapper">
               <div className="chart-with-yaxis">
-                <div className="chart-yaxis">
+                <div
+                  className="chart-yaxis"
+                  style={{ height: `${svgHeight}px` }}
+                >
                   {invScale.ticks.map((tick, idx) => (
                     <span key={idx}>{formatCompactCurrency(tick)}</span>
                   ))}
                 </div>
 
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="patrimony-chart-stage">
+                  <div
+                    className="patrimony-chart-stage"
+                    style={{ height: `${svgHeight}px` }}
+                  >
                     <svg
                       className="patrimony-svg"
                       viewBox={`0 0 ${svgWidth} ${svgHeight}`}

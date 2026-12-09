@@ -187,11 +187,11 @@
 }
 
 .bar-chart-bars {
-  height: 260px;
+  min-height: 205px;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
-  align-items: stretch;
+  align-items: end;
   padding: 12px 8px 0;
   border-bottom: 1px solid #2b2c37;
   background-image: linear-gradient(
@@ -203,7 +203,6 @@
 }
 
 .bar-chart-column {
-  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -222,11 +221,11 @@
 
 .bar-pair {
   width: 100%;
-  height: 214px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   gap: 8px;
+  transition: height 0.35s ease;
 }
 
 .bar {
@@ -646,12 +645,13 @@
 .patrimony-chart-stage {
   position: relative;
   width: 100%;
-  height: 250px;
+  min-height: 150px;
+  transition: height 0.35s ease;
 }
 
 .chart-with-yaxis {
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 10px;
   width: 100%;
 }
@@ -661,7 +661,6 @@
   flex-direction: column;
   justify-content: space-between;
   align-items: flex-end;
-  height: 250px;
   padding: 10px 0 12px;
   font-size: 10px;
   font-weight: 600;
@@ -670,11 +669,12 @@
   flex-shrink: 0;
   min-width: 58px;
   user-select: none;
+  transition: height 0.35s ease;
 }
 
 .chart-yaxis.bar-yaxis {
-  height: 226px;
-  padding: 8px 0 0;
+  margin-top: 12px;
+  padding: 0;
 }
 
 .patrimony-svg {
