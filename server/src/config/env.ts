@@ -19,7 +19,7 @@ const envSchema = z.object({
 
   CORS_ORIGINS: z
     .string()
-    .default("http://localhost:5173,https://jagato666.github.io")
+    .default("http://localhost:5173")
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

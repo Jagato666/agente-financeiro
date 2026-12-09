@@ -26,14 +26,10 @@ const app = express();
 // Necessário atrás de proxy HTTPS (Render, Railway, etc.) para cookies Secure
 app.set("trust proxy", 1);
 
-// Segurança básica (permite abrir comprovantes/anexos cross-origin pelo frontend)
-app.use(
-  helmet({
-    crossOriginResourcePolicy: { policy: "cross-origin" }
-  })
-);
+// Segurança básica
+app.use(helmet());
 
-// Comunicação com o frontend (localhost + GitHub Pages / origens configuradas)
+// Comunicação com o frontend (localhost + URL da Vercel configurada em CORS_ORIGINS)
 const allowedOrigins = env.CORS_ORIGINS.split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);

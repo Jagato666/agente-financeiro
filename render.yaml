@@ -1,9 +1,3 @@
-databases:
-  - name: agente-financeiro-db
-    databaseName: agente_financeiro
-    user: agente_financeiro
-    plan: free
-
 services:
   - type: web
     name: agente-financeiro-api
@@ -17,10 +11,8 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: agente-financeiro-db
-          property: connectionString
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://jagato666.github.io,http://localhost:5173
+        sync: false
