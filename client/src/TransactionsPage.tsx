@@ -5,6 +5,7 @@ type Account = {
   id: string
   name: string
   isActive: boolean
+  isProtected?: boolean
 }
 
 type Category = {
@@ -261,6 +262,9 @@ export default function TransactionsPage({
         const activeAccounts = accountsData.accounts.filter(
           (account) => account.isActive,
         )
+        const selectableAccounts = activeAccounts.filter(
+          (account) => !account.isProtected,
+        )
 
         setAccounts(activeAccounts)
         setCategories(categoriesData.categories)
@@ -268,14 +272,14 @@ export default function TransactionsPage({
         setRecurringExpenses(recurringData.recurringExpenses)
 
         setAccountId((current) =>
-          activeAccounts.some((account) => account.id === current)
+          selectableAccounts.some((account) => account.id === current)
             ? current
-            : activeAccounts[0]?.id || '',
+            : selectableAccounts[0]?.id || '',
         )
         setRecAccountId((current) =>
-          activeAccounts.some((account) => account.id === current)
+          selectableAccounts.some((account) => account.id === current)
             ? current
-            : activeAccounts[0]?.id || '',
+            : selectableAccounts[0]?.id || '',
         )
       } catch (err) {
         if (active) {
@@ -373,6 +377,11 @@ export default function TransactionsPage({
 
     return scored.map((item) => item.acc)
   }, [allFilterableAccounts, accountFilterQuery])
+
+  const writableAccounts = useMemo(
+    () => accounts.filter((account) => !account.isProtected),
+    [accounts],
+  )
 
   const availableCategories = categories.filter(
     (category) => category.type === type && category.isActive !== false,
@@ -913,7 +922,7 @@ export default function TransactionsPage({
             <span className="card-icon purple">{editingId ? '✎' : '+'}</span>
           </div>
 
-          {accounts.length === 0 && !loading ? (
+          {writableAccounts.length === 0 && !loading ? (
             <div className="transaction-notice">
               Você precisa cadastrar uma conta antes de registrar
               movimentações. Acesse a tela Contas para começar.
@@ -973,7 +982,7 @@ export default function TransactionsPage({
                   onChange={(event) => setAccountId(event.target.value)}
                   required
                 >
-                  {accounts.map((account) => (
+                  {writableAccounts.map((account) => (
                     <option key={account.id} value={account.id}>
                       {account.name}
                     </option>
@@ -1606,7 +1615,7 @@ export default function TransactionsPage({
           <span className="card-icon purple">↻</span>
         </div>
 
-        {accounts.length === 0 && !loading ? (
+        {writableAccounts.length === 0 && !loading ? (
           <div className="transaction-notice" style={{ marginTop: 14 }}>
             Cadastre uma conta na tela Contas para registrar despesas
             recorrentes.
@@ -1670,7 +1679,7 @@ export default function TransactionsPage({
                     onChange={(event) => setRecAccountId(event.target.value)}
                     required
                   >
-                    {accounts.map((account) => (
+                    {writableAccounts.map((account) => (
                       <option key={account.id} value={account.id}>
                         {account.name}
                       </option>
