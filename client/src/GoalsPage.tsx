@@ -7,6 +7,7 @@ type Account = {
   type: string
   balance: string | number
   isActive: boolean
+  isProtected?: boolean
 }
 
 type GoalStatementItem = {
@@ -144,7 +145,7 @@ export default function GoalsPage({
         if (!active) return
 
         const activeAccounts = accountsData.accounts.filter(
-          (acc) => acc.isActive,
+          (acc) => acc.isActive && !acc.isProtected,
         )
 
         setGoals(goalsData.goals)

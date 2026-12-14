@@ -143,6 +143,12 @@ export async function createTransaction(
       throw new Error("Conta não encontrada ou inativa.");
     }
 
+    if (isProtectedInvestmentsAccount(account)) {
+      throw new Error(
+        "A conta Investimentos é gerenciada automaticamente pela aba Investimentos."
+      );
+    }
+
     if (data.categoryId) {
       const category = await tx.category.findFirst({
         where: {
@@ -438,6 +444,12 @@ export async function payTransaction(
 
     if (!account) {
       throw new Error("Conta não encontrada ou inativa.");
+    }
+
+    if (isProtectedInvestmentsAccount(account)) {
+      throw new Error(
+        "A conta Investimentos é gerenciada automaticamente pela aba Investimentos."
+      );
     }
 
     const effectivePaidAt = paidAt ?? new Date();
