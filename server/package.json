@@ -8,7 +8,7 @@
     "build": "tsc",
     "build:prod": "prisma generate && tsc",
     "start": "node dist/server.js",
-    "start:prod": "prisma migrate deploy && node dist/server.js",
+    "start:prod": "node scripts/start-prod.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev"
   },
