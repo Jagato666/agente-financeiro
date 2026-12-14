@@ -471,10 +471,111 @@
   color: #e8e9f0;
 }
 
-.transaction-filter-row-3 {
+.transaction-filter-row-3,
+.transaction-filter-row-4 {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+.account-combobox {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.account-combobox-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.account-combobox-input {
+  width: 100%;
+  padding-right: 48px !important;
+}
+
+.account-combobox-clear,
+.account-combobox-toggle {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #8f91a2;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 4px;
+  transition: color 0.15s;
+}
+
+.account-combobox-clear {
+  right: 26px;
+  font-size: 16px;
+}
+
+.account-combobox-toggle {
+  right: 8px;
+}
+
+.account-combobox-clear:hover,
+.account-combobox-toggle:hover {
+  color: #e8e9f0;
+}
+
+.account-combobox-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  max-height: 210px;
+  overflow-y: auto;
+  background: #181922;
+  border: 1px solid #3c3e4f;
+  border-radius: 9px;
+  padding: 5px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.account-combobox-option {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #d6d8e4;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+
+.account-combobox-option:hover {
+  background: #242636;
+  color: #ffffff;
+}
+
+.account-combobox-option.selected {
+  background: #292642;
+  color: #b7afff;
+  font-weight: 700;
+}
+
+.account-combobox-empty {
+  padding: 10px;
+  text-align: center;
+  font-size: 11px;
+  color: #858797;
 }
 
 .period-presets {
@@ -539,7 +640,8 @@
 }
 
 @media (max-width: 720px) {
-  .transaction-filter-row-3 {
+  .transaction-filter-row-3,
+  .transaction-filter-row-4 {
     grid-template-columns: 1fr;
   }
 }

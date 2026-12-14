@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './Transactions.css'
 
 type Account = {
@@ -170,13 +170,17 @@ export default function TransactionsPage({
   )
 
   const [search, setSearch] = useState('')
+  const [accountFilterId, setAccountFilterId] = useState('ALL')
+  const [accountFilterQuery, setAccountFilterQuery] = useState('')
+  const [accountDropdownOpen, setAccountDropdownOpen] = useState(false)
+  const accountDropdownRef = useRef<HTMLDivElement | null>(null)
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [categoryFilter, setCategoryFilter] = useState('ALL')
   const [startDateFilter, setStartDateFilter] = useState('')
   const [endDateFilter, setEndDateFilter] = useState('')
   const [periodPreset, setPeriodPreset] = useState<
-    'ALL' | 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_30_DAYS' | 'CUSTOM'
+    'ALL' | 'THIS_MONTH' | 'LAST_MONTH' | 'CUSTOM'
   >('ALL')
 
   const [recDescription, setRecDescription] = useState('')
@@ -295,6 +299,81 @@ export default function TransactionsPage({
     }
   }, [reloadKey])
 
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        accountDropdownRef.current &&
+        !accountDropdownRef.current.contains(event.target as Node)
+      ) {
+        setAccountDropdownOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [])
+
+  const allFilterableAccounts = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>()
+    for (const acc of accounts) {
+      map.set(acc.id, { id: acc.id, name: acc.name })
+    }
+    for (const tx of transactions) {
+      if (tx.account && !map.has(tx.account.id)) {
+        map.set(tx.account.id, { id: tx.account.id, name: tx.account.name })
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.name.localeCompare(b.name, 'pt-BR'),
+    )
+  }, [accounts, transactions])
+
+  const suggestedAccounts = useMemo(() => {
+    const query = normalizeSearchText(accountFilterQuery.trim())
+    if (!query) {
+      return allFilterableAccounts
+    }
+
+    const isSubsequence = (needle: string, haystack: string) => {
+      let i = 0
+      for (let j = 0; j < haystack.length && i < needle.length; j++) {
+        if (haystack[j] === needle[i]) i++
+      }
+      return i === needle.length
+    }
+
+    const scored = allFilterableAccounts
+      .map((acc) => {
+        const normName = normalizeSearchText(acc.name)
+        let score = 99
+
+        if (normName === query) {
+          score = 0
+        } else if (normName.startsWith(query)) {
+          score = 1
+        } else if (
+          normName.split(/\s+/).some((word) => word.startsWith(query))
+        ) {
+          score = 2
+        } else if (normName.includes(query)) {
+          score = 3
+        } else if (isSubsequence(query, normName)) {
+          score = 4
+        }
+
+        return { acc, score }
+      })
+      .filter((item) => item.score < 99)
+      .sort(
+        (a, b) =>
+          a.score - b.score || a.acc.name.localeCompare(b.acc.name, 'pt-BR'),
+      )
+
+    return scored.map((item) => item.acc)
+  }, [allFilterableAccounts, accountFilterQuery])
+
   const availableCategories = categories.filter(
     (category) => category.type === type && category.isActive !== false,
   )
@@ -305,11 +384,23 @@ export default function TransactionsPage({
 
   const filteredTransactions = useMemo(() => {
     const normalizedSearch = normalizeSearchText(search.trim())
+    const hasAccountTextQuery =
+      accountFilterId === 'ALL' && accountFilterQuery.trim() !== ''
+    const matchingAccountIds = hasAccountTextQuery
+      ? new Set(suggestedAccounts.map((a) => a.id))
+      : null
 
     return transactions.filter((transaction) => {
       const matchesSearch =
         !normalizedSearch ||
         normalizeSearchText(transaction.description).includes(normalizedSearch)
+
+      const matchesAccount =
+        accountFilterId !== 'ALL'
+          ? transaction.account.id === accountFilterId
+          : matchingAccountIds
+            ? matchingAccountIds.has(transaction.account.id)
+            : true
 
       const matchesType =
         typeFilter === 'ALL' || transaction.type === typeFilter
@@ -334,6 +425,7 @@ export default function TransactionsPage({
 
       return (
         matchesSearch &&
+        matchesAccount &&
         matchesType &&
         matchesStatus &&
         matchesCategory &&
@@ -344,6 +436,9 @@ export default function TransactionsPage({
   }, [
     transactions,
     search,
+    accountFilterId,
+    accountFilterQuery,
+    suggestedAccounts,
     typeFilter,
     statusFilter,
     categoryFilter,
@@ -353,6 +448,8 @@ export default function TransactionsPage({
 
   const hasActiveFilters =
     search.trim() !== '' ||
+    accountFilterId !== 'ALL' ||
+    accountFilterQuery.trim() !== '' ||
     typeFilter !== 'ALL' ||
     statusFilter !== 'ALL' ||
     categoryFilter !== 'ALL' ||
@@ -373,9 +470,7 @@ export default function TransactionsPage({
     return { income, expense, balance: income - expense }
   }, [filteredTransactions])
 
-  function applyPeriodPreset(
-    preset: 'ALL' | 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_30_DAYS',
-  ) {
+  function applyPeriodPreset(preset: 'ALL' | 'THIS_MONTH' | 'LAST_MONTH') {
     setPeriodPreset(preset)
     const now = new Date()
 
@@ -400,22 +495,17 @@ export default function TransactionsPage({
       return
     }
 
-    if (preset === 'LAST_MONTH') {
-      setStartDateFilter(
-        toIsoDate(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
-      )
-      setEndDateFilter(toIsoDate(new Date(now.getFullYear(), now.getMonth(), 0)))
-      return
-    }
-
-    const thirtyDaysAgo = new Date(now)
-    thirtyDaysAgo.setDate(now.getDate() - 30)
-    setStartDateFilter(toIsoDate(thirtyDaysAgo))
-    setEndDateFilter(toIsoDate(now))
+    setStartDateFilter(
+      toIsoDate(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+    )
+    setEndDateFilter(toIsoDate(new Date(now.getFullYear(), now.getMonth(), 0)))
   }
 
   function handleClearAllFilters() {
     setSearch('')
+    setAccountFilterId('ALL')
+    setAccountFilterQuery('')
+    setAccountDropdownOpen(false)
     setTypeFilter('ALL')
     setStatusFilter('ALL')
     setCategoryFilter('ALL')
@@ -1032,7 +1122,116 @@ export default function TransactionsPage({
               )}
             </div>
 
-            <div className="transaction-filter-row-3">
+            <div className="transaction-filter-row-4">
+              <div className="account-combobox" ref={accountDropdownRef}>
+                <div className="account-combobox-input-wrap">
+                  <input
+                    type="text"
+                    className="account-combobox-input"
+                    placeholder="Todas as contas (digite...)"
+                    value={accountFilterQuery}
+                    onFocus={() => setAccountDropdownOpen(true)}
+                    onChange={(event) => {
+                      const val = event.target.value
+                      setAccountFilterQuery(val)
+                      setAccountFilterId('ALL')
+                      setAccountDropdownOpen(true)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        setAccountDropdownOpen(false)
+                      } else if (
+                        event.key === 'Enter' &&
+                        accountDropdownOpen &&
+                        suggestedAccounts.length > 0
+                      ) {
+                        event.preventDefault()
+                        const best = suggestedAccounts[0]
+                        setAccountFilterId(best.id)
+                        setAccountFilterQuery(best.name)
+                        setAccountDropdownOpen(false)
+                      }
+                    }}
+                    aria-label="Filtrar por conta"
+                    aria-expanded={accountDropdownOpen}
+                    role="combobox"
+                    aria-autocomplete="list"
+                  />
+                  {(accountFilterId !== 'ALL' ||
+                    accountFilterQuery.trim() !== '') && (
+                    <button
+                      type="button"
+                      className="account-combobox-clear"
+                      onClick={() => {
+                        setAccountFilterId('ALL')
+                        setAccountFilterQuery('')
+                        setAccountDropdownOpen(false)
+                      }}
+                      title="Limpar filtro de conta"
+                      aria-label="Limpar filtro de conta"
+                    >
+                      ×
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="account-combobox-toggle"
+                    onClick={() => setAccountDropdownOpen((open) => !open)}
+                    tabIndex={-1}
+                    aria-label="Abrir lista de contas"
+                  >
+                    {accountDropdownOpen ? '▴' : '▾'}
+                  </button>
+                </div>
+
+                {accountDropdownOpen && (
+                  <div className="account-combobox-menu" role="listbox">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={accountFilterId === 'ALL' && !accountFilterQuery}
+                      className={`account-combobox-option ${
+                        accountFilterId === 'ALL' && !accountFilterQuery
+                          ? 'selected'
+                          : ''
+                      }`}
+                      onClick={() => {
+                        setAccountFilterId('ALL')
+                        setAccountFilterQuery('')
+                        setAccountDropdownOpen(false)
+                      }}
+                    >
+                      Todas as contas
+                    </button>
+
+                    {suggestedAccounts.length === 0 ? (
+                      <div className="account-combobox-empty">
+                        Nenhuma conta encontrada
+                      </div>
+                    ) : (
+                      suggestedAccounts.map((acc) => (
+                        <button
+                          key={acc.id}
+                          type="button"
+                          role="option"
+                          aria-selected={accountFilterId === acc.id}
+                          className={`account-combobox-option ${
+                            accountFilterId === acc.id ? 'selected' : ''
+                          }`}
+                          onClick={() => {
+                            setAccountFilterId(acc.id)
+                            setAccountFilterQuery(acc.name)
+                            setAccountDropdownOpen(false)
+                          }}
+                        >
+                          {acc.name}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
               <select
                 value={categoryFilter}
                 onChange={(event) => setCategoryFilter(event.target.value)}
@@ -1090,13 +1289,6 @@ export default function TransactionsPage({
                 onClick={() => applyPeriodPreset('LAST_MONTH')}
               >
                 Mês passado
-              </button>
-              <button
-                type="button"
-                className={`period-preset-btn ${periodPreset === 'LAST_30_DAYS' ? 'active' : ''}`}
-                onClick={() => applyPeriodPreset('LAST_30_DAYS')}
-              >
-                Últimos 30 dias
               </button>
             </div>
 
