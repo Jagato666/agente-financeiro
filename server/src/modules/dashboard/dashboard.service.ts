@@ -18,7 +18,7 @@ const MONTH_SHORT_NAMES = [
 ];
 
 function formatMonthLabel(date: Date) {
-  return `${MONTH_SHORT_NAMES[date.getMonth()]}/${date.getFullYear()}`;
+  return `${MONTH_SHORT_NAMES[date.getUTCMonth()]}/${date.getUTCFullYear()}`;
 }
 
 function calculatePercentageChange(
@@ -103,11 +103,17 @@ export async function getDashboardSummary(
   referenceDate: Date = new Date(),
   periodMonths: 6 | 12 | 36 = 6
 ) {
-  const currentYear = referenceDate.getFullYear();
-  const currentMonth = referenceDate.getMonth();
-  const startOfPreviousMonth = new Date(currentYear, currentMonth - 1, 1, 0, 0, 0, 0);
-  const startOfCurrentMonth = new Date(currentYear, currentMonth, 1, 0, 0, 0, 0);
-  const startOfNextMonth = new Date(currentYear, currentMonth + 1, 1, 0, 0, 0, 0);
+  const currentYear = referenceDate.getUTCFullYear();
+  const currentMonth = referenceDate.getUTCMonth();
+  const startOfPreviousMonth = new Date(
+    Date.UTC(currentYear, currentMonth - 1, 1, 0, 0, 0, 0)
+  );
+  const startOfCurrentMonth = new Date(
+    Date.UTC(currentYear, currentMonth, 1, 0, 0, 0, 0)
+  );
+  const startOfNextMonth = new Date(
+    Date.UTC(currentYear, currentMonth + 1, 1, 0, 0, 0, 0)
+  );
 
   const [accounts, transactions, investmentAssets] = await Promise.all([
     prisma.account.findMany({
@@ -219,54 +225,26 @@ export async function getDashboardSummary(
   let previousMonthIncome = new Prisma.Decimal(0);
   let previousMonthExpense = new Prisma.Decimal(0);
 
-  // Determinar o último mês a incluir (mês atual ou maior mês com movimentação registrada, limitado a +36 meses)
+  // Janela exata do período selecionado: mês atual + (periodMonths - 1) meses antecessores
+  // Ex.: 6 meses = mês atual + 5 antecessores; 12 meses = mês atual + 11; 3 anos = mês atual + 35
   const currentMonthIndex = currentYear * 12 + currentMonth;
-  const maxAllowedFutureMonthIndex = currentMonthIndex + 36;
-  let latestMonthIndex = currentMonthIndex;
-
-  const trackMonthDate = (date: Date | null | undefined) => {
-    if (!date) return;
-    const idx = date.getFullYear() * 12 + date.getMonth();
-    if (idx > latestMonthIndex && idx <= maxAllowedFutureMonthIndex) {
-      latestMonthIndex = idx;
-    }
-  };
-
-  for (const tx of transactions) {
-    if (tx.status === "PAID") {
-      trackMonthDate(tx.paidAt ?? tx.createdAt);
-    }
-  }
-  for (const account of accounts) {
-    if (!account.isActive || isProtectedInvestmentsAccount(account)) continue;
-    for (const entry of account.ledgerEntries) {
-      trackMonthDate(entry.occurredAt);
-    }
-  }
-  for (const asset of investmentAssets) {
-    for (const op of asset.operations) {
-      trackMonthDate(op.operatedAt);
-    }
-  }
-
   const firstMonthIndex = currentMonthIndex - (periodMonths - 1);
-  const totalBucketsCount = latestMonthIndex - firstMonthIndex + 1;
   const previousMonthIndex = currentMonthIndex - 1;
   const spansMultipleYears =
-    Math.floor(firstMonthIndex / 12) !== Math.floor(latestMonthIndex / 12);
+    Math.floor(firstMonthIndex / 12) !== Math.floor(currentMonthIndex / 12);
 
-  const monthlyBuckets = Array.from({ length: totalBucketsCount }, (_, index) => {
+  const monthlyBuckets = Array.from({ length: periodMonths }, (_, index) => {
     const absMonthIndex = firstMonthIndex + index;
     const bucketYear = Math.floor(absMonthIndex / 12);
     const bucketMonth = ((absMonthIndex % 12) + 12) % 12;
-    const start = new Date(bucketYear, bucketMonth, 1, 0, 0, 0, 0);
-    const end = new Date(bucketYear, bucketMonth + 1, 1, 0, 0, 0, 0);
-    const shortMonth = MONTH_SHORT_NAMES[start.getMonth()];
-    const shortYear = String(start.getFullYear()).slice(-2);
+    const start = new Date(Date.UTC(bucketYear, bucketMonth, 1, 0, 0, 0, 0));
+    const end = new Date(Date.UTC(bucketYear, bucketMonth + 1, 1, 0, 0, 0, 0));
+    const shortMonth = MONTH_SHORT_NAMES[bucketMonth];
+    const shortYear = String(bucketYear).slice(-2);
 
     return {
-      month: start.getMonth() + 1,
-      year: start.getFullYear(),
+      month: bucketMonth + 1,
+      year: bucketYear,
       label:
         periodMonths > 6 || spansMultipleYears
           ? `${shortMonth}/${shortYear}`
@@ -428,7 +406,7 @@ export async function getDashboardSummary(
   const todayUtcMidnight = Date.UTC(
     currentYear,
     currentMonth,
-    referenceDate.getDate()
+    referenceDate.getUTCDate()
   );
 
   const pendingExpenseTransactions = transactions.filter(

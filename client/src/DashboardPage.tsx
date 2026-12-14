@@ -299,8 +299,17 @@ export default function DashboardPage({
         setLoading(true)
         setError('')
 
-        const response = await fetch(`/api/dashboard?months=${periodMonths}`, {
+        const now = new Date()
+        const params = new URLSearchParams({
+          months: String(periodMonths),
+          year: String(now.getFullYear()),
+          month: String(now.getMonth() + 1),
+          day: String(now.getDate()),
+        })
+
+        const response = await fetch(`/api/dashboard?${params.toString()}`, {
           credentials: 'include',
+          cache: 'no-store',
         })
 
         const result = (await response.json()) as DashboardResponse
