@@ -38,6 +38,61 @@ const MONTH_SHORT_NAMES = [
   "Dez"
 ];
 
+function formatInvestmentOpDescription(
+  basePrefix: string,
+  assetName: string,
+  customDescription?: string | null
+) {
+  const trimmedName = assetName.trim();
+  const trimmedCustom = customDescription?.trim() ?? "";
+
+  if (!trimmedCustom) {
+    return `${basePrefix} ${trimmedName}`;
+  }
+
+  if (trimmedCustom.toLowerCase().includes(trimmedName.toLowerCase())) {
+    return trimmedCustom;
+  }
+
+  return `${basePrefix} ${trimmedName} — ${trimmedCustom}`;
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function descriptionMatchesAssetName(
+  description: string,
+  assetName: string,
+  otherLongerAssetNames: string[]
+) {
+  const normalizedDesc = description.trim();
+  const trimmedName = assetName.trim();
+  if (!trimmedName) return false;
+
+  const lowerDesc = normalizedDesc.toLowerCase();
+  const lowerName = trimmedName.toLowerCase();
+
+  if (!lowerDesc.includes(lowerName)) {
+    return false;
+  }
+
+  // Evita apagar por engano movimentações de outro investimento cujo nome é mais específico
+  // (ex.: deletar "CDB" não deve apagar "Aporte em CDB Inter")
+  for (const otherName of otherLongerAssetNames) {
+    if (lowerDesc.includes(otherName.toLowerCase())) {
+      return false;
+    }
+  }
+
+  // Aceita quando o nome do investimento aparece delimitado por início/fim ou separadores comuns
+  const boundaryRegex = new RegExp(
+    `(?:^|[\\s:–—(→-])${escapeRegExp(trimmedName)}(?:$|[\\s.,;:!?()–—→-])`,
+    "i"
+  );
+  return boundaryRegex.test(normalizedDesc) || lowerDesc === lowerName;
+}
+
 async function ensureInvestmentCategory(
   tx: Prisma.TransactionClient,
   userId: string,
@@ -151,13 +206,17 @@ export async function syncExistingInvestmentsAccount(userId: string) {
         const isOutflow = op.type === "SELL";
         const txType: "INCOME" | "EXPENSE" = isOutflow ? "EXPENSE" : "INCOME";
         const ledgerType: "CREDIT" | "DEBIT" = isOutflow ? "DEBIT" : "CREDIT";
-        const defaultDesc =
+        const basePrefix =
           op.type === "BUY"
-            ? `Aporte em ${asset.name}`
+            ? "Aporte em"
             : op.type === "DIVIDEND"
-              ? `Rendimento de ${asset.name}`
-              : `Resgate de ${asset.name}`;
-        const desc = op.description?.trim() || defaultDesc;
+              ? "Rendimento de"
+              : "Resgate de";
+        const desc = formatInvestmentOpDescription(
+          basePrefix,
+          asset.name,
+          op.description
+        );
 
         const createdTx = await tx.transaction.create({
           data: {
@@ -647,10 +706,11 @@ export async function investInAsset(
 
     const invAccount = await ensureInvestmentsAccount(tx, userId);
     const effectiveDate = data.operatedAt ?? new Date();
-    const opDescription =
-      data.description && data.description.trim().length > 0
-        ? data.description.trim()
-        : `Aporte em ${asset.name}`;
+    const opDescription = formatInvestmentOpDescription(
+      "Aporte em",
+      asset.name,
+      data.description
+    );
     let sourceAccountName: string | null = null;
 
     if (data.accountId && data.accountId !== invAccount.id) {
@@ -799,10 +859,11 @@ export async function recordAssetYield(
     );
 
     const effectiveDate = data.operatedAt ?? new Date();
-    const opDescription =
-      data.description && data.description.trim().length > 0
-        ? data.description.trim()
-        : `Rendimento de ${asset.name}`;
+    const opDescription = formatInvestmentOpDescription(
+      "Rendimento de",
+      asset.name,
+      data.description
+    );
 
     const invTransaction = await tx.transaction.create({
       data: {
@@ -1007,10 +1068,11 @@ export async function redeemFromAsset(
 
     const invAccount = await ensureInvestmentsAccount(tx, userId);
     const effectiveDate = data.operatedAt ?? new Date();
-    const opDescription =
-      data.description && data.description.trim().length > 0
-        ? data.description.trim()
-        : `Resgate de ${asset.name}`;
+    const opDescription = formatInvestmentOpDescription(
+      "Resgate de",
+      asset.name,
+      data.description
+    );
     let destinationAccountName: string | null = null;
 
     if (data.accountId && data.accountId !== invAccount.id) {
@@ -1212,8 +1274,6 @@ export async function deactivateAsset(
       return false;
     }
 
-    const summary = calculateAssetSummary(asset.operations);
-
     await tx.investmentAsset.update({
       where: {
         id: asset.id
@@ -1223,54 +1283,112 @@ export async function deactivateAsset(
       }
     });
 
-    if (summary.currentDecimal.greaterThan(0)) {
-      const invAccount = await ensureInvestmentsAccount(tx, userId);
-      const invExpenseCategory = await ensureInvestmentCategory(
-        tx,
+    // Deletar todas as movimentações (e lançamentos no ledger) da conta automática Investimentos
+    // vinculadas ao nome deste investimento
+    const invAccount = await tx.account.findFirst({
+      where: {
         userId,
-        "EXPENSE"
+        type: "INVESTMENT",
+        name: {
+          equals: INVESTMENTS_ACCOUNT_NAME,
+          mode: "insensitive"
+        }
+      }
+    });
+
+    let deletedTransactionsCount = 0;
+
+    if (invAccount) {
+      const otherAssets = await tx.investmentAsset.findMany({
+        where: {
+          userId,
+          id: { not: asset.id }
+        },
+        select: { name: true }
+      });
+
+      const otherLongerNames = otherAssets
+        .map((item) => item.name.trim())
+        .filter(
+          (otherName) =>
+            otherName.length > asset.name.trim().length &&
+            otherName.toLowerCase().includes(asset.name.trim().toLowerCase())
+        );
+
+      const exactOpDescriptions = new Set(
+        asset.operations
+          .map((op) => op.description?.trim().toLowerCase())
+          .filter((desc): desc is string => Boolean(desc))
       );
-      const closeDesc = `Encerramento do investimento: ${asset.name}`;
-      const now = new Date();
 
-      const closeTx = await tx.transaction.create({
-        data: {
-          description: closeDesc,
-          amount: summary.currentDecimal.toFixed(2),
-          type: "EXPENSE",
-          status: "PAID",
-          paidAt: now,
+      const invAccountTransactions = await tx.transaction.findMany({
+        where: {
           userId,
-          accountId: invAccount.id,
-          categoryId: invExpenseCategory.id
+          accountId: invAccount.id
+        },
+        select: {
+          id: true,
+          description: true
         }
       });
 
-      await tx.ledgerEntry.create({
-        data: {
-          type: "DEBIT",
-          amount: summary.currentDecimal.toFixed(2),
-          description: closeDesc,
-          occurredAt: now,
-          userId,
-          accountId: invAccount.id,
-          transactionId: closeTx.id
-        }
-      });
+      const txIdsToDelete = invAccountTransactions
+        .filter((txItem) => {
+          const normalized = txItem.description.trim().toLowerCase();
+          if (exactOpDescriptions.has(normalized)) {
+            return true;
+          }
+          return descriptionMatchesAssetName(
+            txItem.description,
+            asset.name,
+            otherLongerNames
+          );
+        })
+        .map((txItem) => txItem.id);
+
+      if (txIdsToDelete.length > 0) {
+        await tx.ledgerEntry.updateMany({
+          where: {
+            userId,
+            transactionId: { in: txIdsToDelete },
+            reversesEntryId: { not: null }
+          },
+          data: {
+            reversesEntryId: null
+          }
+        });
+
+        await tx.ledgerEntry.deleteMany({
+          where: {
+            userId,
+            transactionId: { in: txIdsToDelete }
+          }
+        });
+
+        const delRes = await tx.transaction.deleteMany({
+          where: {
+            userId,
+            id: { in: txIdsToDelete }
+          }
+        });
+
+        deletedTransactionsCount = delRes.count;
+      }
     }
 
     await tx.auditLog.create({
       data: {
-        action: "UPDATE",
+        action: "DELETE",
         entityType: "INVESTMENT_ASSET",
         entityId: asset.id,
         userId,
         details: {
-          action: "DEACTIVATE",
+          action: "DEACTIVATE_AND_CLEAN_INVESTMENTS_ACCOUNT",
           name: asset.name,
           ticker: asset.ticker,
           previousStatus: asset.isActive,
-          newStatus: false
+          newStatus: false,
+          deletedInvestmentsAccountTransactions: deletedTransactionsCount
         }
       }
     });
