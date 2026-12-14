@@ -57,42 +57,6 @@ function formatInvestmentOpDescription(
   return `${basePrefix} ${trimmedName} — ${trimmedCustom}`;
 }
 
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function descriptionMatchesAssetName(
-  description: string,
-  assetName: string,
-  otherLongerAssetNames: string[]
-) {
-  const normalizedDesc = description.trim();
-  const trimmedName = assetName.trim();
-  if (!trimmedName) return false;
-
-  const lowerDesc = normalizedDesc.toLowerCase();
-  const lowerName = trimmedName.toLowerCase();
-
-  if (!lowerDesc.includes(lowerName)) {
-    return false;
-  }
-
-  // Evita apagar por engano movimentações de outro investimento cujo nome é mais específico
-  // (ex.: deletar "CDB" não deve apagar "Aporte em CDB Inter")
-  for (const otherName of otherLongerAssetNames) {
-    if (lowerDesc.includes(otherName.toLowerCase())) {
-      return false;
-    }
-  }
-
-  // Aceita quando o nome do investimento aparece delimitado por início/fim ou separadores comuns
-  const boundaryRegex = new RegExp(
-    `(?:^|[\\s:–—(→-])${escapeRegExp(trimmedName)}(?:$|[\\s.,;:!?()–—→-])`,
-    "i"
-  );
-  return boundaryRegex.test(normalizedDesc) || lowerDesc === lowerName;
-}
-
 async function ensureInvestmentCategory(
   tx: Prisma.TransactionClient,
   userId: string,
@@ -227,7 +191,8 @@ export async function syncExistingInvestmentsAccount(userId: string) {
             paidAt: op.operatedAt,
             userId,
             accountId: invAccount.id,
-            categoryId: isOutflow ? invExpenseCat.id : invIncomeCat.id
+            categoryId: isOutflow ? invExpenseCat.id : invIncomeCat.id,
+            investmentAssetId: asset.id
           }
         });
 
@@ -646,7 +611,8 @@ export async function createAsset(
           paidAt: effectiveDate,
           userId,
           accountId: invAccount.id,
-          categoryId: invIncomeCategory.id
+          categoryId: invIncomeCategory.id,
+          investmentAssetId: asset.id
         }
       });
 
@@ -778,7 +744,8 @@ export async function investInAsset(
         paidAt: effectiveDate,
         userId,
         accountId: invAccount.id,
-        categoryId: invIncomeCategory.id
+        categoryId: invIncomeCategory.id,
+        investmentAssetId: asset.id
       }
     });
 
@@ -874,7 +841,8 @@ export async function recordAssetYield(
         paidAt: effectiveDate,
         userId,
         accountId: invAccount.id,
-        categoryId: invIncomeCategory.id
+        categoryId: invIncomeCategory.id,
+        investmentAssetId: asset.id
       }
     });
 
@@ -981,7 +949,8 @@ export async function resetAssetYield(
           paidAt: now,
           userId,
           accountId: invAccount.id,
-          categoryId: invExpenseCategory.id
+          categoryId: invExpenseCategory.id,
+          investmentAssetId: asset.id
         }
       });
 
@@ -1140,7 +1109,8 @@ export async function redeemFromAsset(
         paidAt: effectiveDate,
         userId,
         accountId: invAccount.id,
-        categoryId: invExpenseCategory.id
+        categoryId: invExpenseCategory.id,
+        investmentAssetId: asset.id
       }
     });
 
@@ -1283,8 +1253,8 @@ export async function deactivateAsset(
       }
     });
 
-    // Deletar todas as movimentações (e lançamentos no ledger) da conta automática Investimentos
-    // vinculadas ao nome deste investimento
+    // Deletar EXCLUSIVAMENTE as movimentações (e lançamentos no ledger) da conta automática
+    // Investimentos vinculadas ao ID único deste investimento (independente do nome)
     const invAccount = await tx.account.findFirst({
       where: {
         userId,
@@ -1299,52 +1269,18 @@ export async function deactivateAsset(
     let deletedTransactionsCount = 0;
 
     if (invAccount) {
-      const otherAssets = await tx.investmentAsset.findMany({
+      const assetTransactions = await tx.transaction.findMany({
         where: {
           userId,
-          id: { not: asset.id }
-        },
-        select: { name: true }
-      });
-
-      const otherLongerNames = otherAssets
-        .map((item) => item.name.trim())
-        .filter(
-          (otherName) =>
-            otherName.length > asset.name.trim().length &&
-            otherName.toLowerCase().includes(asset.name.trim().toLowerCase())
-        );
-
-      const exactOpDescriptions = new Set(
-        asset.operations
-          .map((op) => op.description?.trim().toLowerCase())
-          .filter((desc): desc is string => Boolean(desc))
-      );
-
-      const invAccountTransactions = await tx.transaction.findMany({
-        where: {
-          userId,
-          accountId: invAccount.id
+          accountId: invAccount.id,
+          investmentAssetId: asset.id
         },
         select: {
-          id: true,
-          description: true
+          id: true
         }
       });
 
-      const txIdsToDelete = invAccountTransactions
-        .filter((txItem) => {
-          const normalized = txItem.description.trim().toLowerCase();
-          if (exactOpDescriptions.has(normalized)) {
-            return true;
-          }
-          return descriptionMatchesAssetName(
-            txItem.description,
-            asset.name,
-            otherLongerNames
-          );
-        })
-        .map((txItem) => txItem.id);
+      const txIdsToDelete = assetTransactions.map((txItem) => txItem.id);
 
       if (txIdsToDelete.length > 0) {
         await tx.ledgerEntry.updateMany({
